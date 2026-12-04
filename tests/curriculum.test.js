@@ -25,6 +25,10 @@ C.BEGINNER_ROUTE.forEach(function (id) {
   assert.ok(C.byId[id].kind === "intro" || C.byId[id].kind === "base", id);
 });
 assert.strictEqual(C.BEGINNER_ROUTE[0], "prep-global");
+assert.strictEqual(C.byId["prep-global"].name, "靶场准备");
+assert.ok(C.byId["prep-global"].purpose.indexOf("靶场") >= 0);
+assert.ok(C.PRINCIPLES.join("").indexOf("先打准") >= 0);
+assert.ok(C.PRINCIPLES.join("").indexOf("宁慢勿快") < 0);
 assert.strictEqual(C.BEGINNER_ROUTE[1], "recoil-ads");
 assert.strictEqual(C.BEGINNER_ROUTE[2], "flick-toggle");
 assert.ok(C.BEGINNER_ROUTE.indexOf("flick-hold") < 0);

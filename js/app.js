@@ -324,11 +324,12 @@
         hasPast = true;
       }
     }
-    if (!has) {
-      radarPlayData = null;
-      return '<p class="chart-empty">' + esc(emptyText || "还没有点。") + "</p>";
-    }
     var names = latest.length ? latest : past;
+    if (!names.length) {
+      names = C.MODULES.map(function (m) {
+        return { id: m.id, name: m.name, score: null };
+      });
+    }
     var w = 320,
       h = 286,
       cx = 160,
@@ -352,11 +353,14 @@
     });
     var spokes = "";
     var nameLabels = "";
-    var live = '<polygon id="radar-poly" stroke-width="2.5" stroke-linejoin="round"></polygon>';
-    live +=
-      '<polygon id="radar-past-bg" fill="none" stroke="#fffdf8" stroke-width="4.5" stroke-dasharray="8 6" stroke-linecap="round" stroke-linejoin="round" display="none"></polygon>';
-    live +=
-      '<polygon id="radar-past" fill="none" stroke="#8a6410" stroke-width="2.2" stroke-dasharray="8 6" stroke-linecap="round" stroke-linejoin="round" display="none"></polygon>';
+    var live = "";
+    if (has) {
+      live = '<polygon id="radar-poly" stroke-width="2.5" stroke-linejoin="round"></polygon>';
+      live +=
+        '<polygon id="radar-past-bg" fill="none" stroke="#fffdf8" stroke-width="4.5" stroke-dasharray="8 6" stroke-linecap="round" stroke-linejoin="round" display="none"></polygon>';
+      live +=
+        '<polygon id="radar-past" fill="none" stroke="#8a6410" stroke-width="2.2" stroke-dasharray="8 6" stroke-linecap="round" stroke-linejoin="round" display="none"></polygon>';
+    }
     for (var j = 0; j < n; j++) {
       var end = xy(j, 1);
       spokes += '<line x1="' + cx + '" y1="' + cy + '" x2="' + end[0] + '" y2="' + end[1] + '" stroke="#ece6d8"></line>';
@@ -369,16 +373,18 @@
         '" text-anchor="middle" dominant-baseline="middle" fill="#6d6458" font-size="10">' +
         esc(names[j].name) +
         "</text>";
-      live += '<circle id="radar-dot-' + j + '" r="3.5"></circle>';
-      live +=
-        '<text id="radar-num-' +
-        j +
-        '" class="radar-num" text-anchor="middle" dominant-baseline="middle" font-size="11" font-weight="700"></text>';
+      if (has) {
+        live += '<circle id="radar-dot-' + j + '" r="3.5"></circle>';
+        live +=
+          '<text id="radar-num-' +
+          j +
+          '" class="radar-num" text-anchor="middle" dominant-baseline="middle" font-size="11" font-weight="700"></text>';
+      }
     }
-    radarPlayData = { past: past, latest: latest, n: n, hasPast: hasPast, xy: xy };
-    var playOn = hasPast && radarMode === "play";
+    radarPlayData = has ? { past: past, latest: latest, n: n, hasPast: hasPast, xy: xy } : null;
+    var playOn = has && hasPast && radarMode === "play";
     var modes = "";
-    if (hasPast) {
+    if (has && hasPast) {
       modes =
         '<div class="radar-modes">' +
         '<button type="button" data-act="radar-latest" aria-pressed="' +
@@ -422,8 +428,7 @@
   }
 
   function sparkTrend(points, emptyText, ariaLabel) {
-    if (!points.length) return '<p class="chart-empty">' + esc(emptyText || "还没有点。") + "</p>";
-    var view = trendView(points);
+    var view = trendView(points || []);
     var idx = view.idx;
     var scale = view.scale;
     var buckets = view.buckets;
@@ -792,8 +797,8 @@
     html += '<p class="lead">看完去练，练完仍在这页提交。</p>';
     html +=
       '<div class="card"><h3>总览</h3>' +
-      radar(Store.moduleRadarLayers(state), "走完初学并且这次交过一条才会出现。") +
-      sparkTrend(Store.overviewTrend(state), "走完初学并且这次交过一条才会出现。") +
+      radar(Store.moduleRadarLayers(state)) +
+      sparkTrend(Store.overviewTrend(state)) +
       "</div>";
     html += '<div class="home-actions stack">';
     html += '<button type="button" data-act="guide">查阅</button>';
@@ -815,13 +820,13 @@
     });
     html += "</nav>";
     html +=
-      '<div class="card"><h3>全局原则</h3><ol>' +
+      '<div class="card"><h3>怎么练</h3><ol>' +
       C.PRINCIPLES.map(function (p) {
         return "<li>" + esc(p) + "</li>";
       }).join("") +
       "</ol></div>";
     html +=
-      '<div class="card"><h3>靶场准备</h3><ul>' +
+      '<div class="card"><h3>靶场怎么设</h3><ul>' +
       C.PREP_GLOBAL.map(function (p) {
         return "<li>" + esc(p) + "</li>";
       }).join("") +
@@ -861,7 +866,7 @@
     var advs = unusedAdvanced(step);
     var last = !nxt && !advs.length;
     var notes = N.splitNotes(step.notes).map(function (t) {
-      return step.name + "：" + t;
+      return step.kind === "intro" ? t : step.name + "：" + t;
     });
     var html = '<div class="page fixed">';
     html += '<div class="topbar"><button class="ghost" data-act="home">返回入口</button><div class="title">初学</div>';
@@ -879,9 +884,9 @@
     html += mqHtml(notes);
     html += '<div class="fields">';
     if (step.kind === "intro") {
-      html += '<div class="intro-read"><p class="k">全局原则</p><ol>';
+      html += '<div class="intro-read"><p class="k">怎么练</p><ol>';
       for (var p = 0; p < C.PRINCIPLES.length; p++) html += "<li>" + esc(C.PRINCIPLES[p]) + "</li>";
-      html += '</ol><p class="k">靶场准备</p><ul>';
+      html += '</ol><p class="k">靶场怎么设</p><ul>';
       for (var q = 0; q < C.PREP_GLOBAL.length; q++) html += "<li>" + esc(C.PREP_GLOBAL[q]) + "</li>";
       html += "</ul></div>";
     }
@@ -892,7 +897,6 @@
     for (var i = 0; i < step.errors.length; i++) {
       html += chips(step.errors[i], "freq-" + i, S.FREQ_ORDER, S.FREQ_LABEL, form.freq[i], missing["freq-" + i]);
     }
-    html += "</div>";
     if (lastEval && lastEval.lines && lastEval.lines.length) {
       html +=
         '<div class="eval"><ul>' +
@@ -903,6 +907,7 @@
           .join("") +
         "</ul></div>";
     }
+    html += "</div>";
     html += "</div>";
     html += '<div class="bottombar">';
     if (step.kind !== "intro") html += '<button type="button" class="ghost" data-act="submit">记下再练</button>';

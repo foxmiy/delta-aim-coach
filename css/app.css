@@ -221,6 +221,9 @@ button.pg-mod:active { transform: none; }
   flex: 1;
   min-height: 0;
   align-content: start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .name-btn {
   width: 100%;
@@ -275,7 +278,17 @@ button.pg-mod:active { transform: none; }
   border-color: transparent;
   font-weight: 600;
 }
-.fields { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-start; }
+.fields {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding-bottom: 4px;
+}
 .field { margin: 6px 0; }
 .field.missing .lab { color: var(--bad); }
 .lab { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
@@ -287,8 +300,7 @@ button.pg-mod:active { transform: none; }
   border-radius: 0 8px 8px 0;
   font-size: 0.9rem;
   flex-shrink: 0;
-  max-height: 4.4em;
-  overflow: hidden;
+  margin-top: 4px;
 }
 .eval li { margin: 2px 0; }
 
