@@ -109,6 +109,15 @@
     max-width:560px;padding:16px 20px;border:1px solid #7a3030;border-radius:10px;
     background:#180f11;color:#ffb0b0;font-size:12px;line-height:1.7;white-space:pre-wrap}
   #err.show{display:block}
+  #spawn-panel{position:absolute;right:12px;top:64px;z-index:29;display:none;
+    background:rgba(13,18,26,.92);border:1px solid rgba(120,160,220,.28);border-radius:10px;
+    padding:10px 12px;user-select:none;max-height:60vh;overflow:auto}
+  #spawn-panel.show{display:block}
+  #spawn-panel .sp-h{font-size:12px;color:#8794a8;margin-bottom:8px}
+  #spawn-panel .sp-list{display:flex;flex-direction:column;gap:5px}
+  #spawn-panel .sp-item{padding:5px 12px;border:1px solid rgba(120,160,220,.22);border-radius:6px;
+    background:rgba(30,40,56,.7);color:#c8d4e4;font-size:12px;cursor:pointer;text-align:left}
+  #spawn-panel .sp-item.on{background:#1c4d7c;border-color:#3d84c6;color:#fff}
   #fps-hint{display:none}
   #fps-hint.show{display:block}
   #fly-btn{position:absolute;top:10px;right:12px;z-index:30;display:none;
@@ -334,6 +343,18 @@ const MAPS = [
   { file: 'lobby.bin',         name: '大厅',     key: '6' },
 ];
 const ROOT = './Physx/';
+
+/* 游戏内实际出生点(复活点, 游戏坐标米, Z-up)。
+   来源: azlm 地图数据 azlm-maplist.json; 暂只有航天基地, 其余图回退地图中心。 */
+const SPAWNS = {
+  'hangtianjidi.bin': [
+    [-273.064,-140,-78.388],[-274.69,-133,-260.041],[54.218,-85,-69.73],
+    [103.716,-85,-100.85],[128.293,-90,75.625],[-93.633,-90,-74.37],
+    [-121.686,-82,47.88],[117.596,-20,-16.234],
+  ].map(a => [a[0]*100, a[1]*100, a[2]*100]),   // → 厘米
+};
+// 出生点面板 DOM 由 buildSpawnPanel() 生成(见 UI 段)
+let curSpawnIdx = 0;
 
 /* 地形摆放 —— 离线求解(建筑底面高度 vs 脚下地形高度 相关性最高者) */
 const TERRAIN = {
@@ -1033,6 +1054,7 @@ async function load(idx) {
   cur = idx;
   const M = MAPS[idx];
   curFile = M.file;
+  curSpawnIdx = 0;
   [...el('list').children].forEach((c, i) => c.classList.toggle('on', i === idx));
   el('load').classList.add('show');
   el('err').classList.remove('show');
@@ -1092,6 +1114,7 @@ async function load(idx) {
       `建筑块 ${buildGrp.children.length} · 地形片 ${termGrp ? termGrp.children.length : 0}`;
 
     fit();
+    buildSpawnPanel();
     startTest(el('s-test').classList.contains('on'));
     el('load').classList.remove('show');
   } catch (e) {
@@ -1244,6 +1267,35 @@ function fit() {
    UI
    ══════════════════════════════════════════════════════════════ */
 const list = el('list');
+
+/* 出生点面板: 有真实出生点的图列出按钮, 否则只有"地图中心" */
+const spawnPanel = document.createElement('div');
+spawnPanel.id = 'spawn-panel';
+spawnPanel.innerHTML = '<div class="sp-h">出生点</div><div class="sp-list" id="sp-list"></div>';
+document.body.appendChild(spawnPanel);
+function buildSpawnPanel() {
+  const box = el('sp-list');
+  box.innerHTML = '';
+  const list0 = SPAWNS[curFile] || [];
+  const mk = (label, idx) => {
+    const b = document.createElement('button');
+    b.className = 'sp-item' + (idx === curSpawnIdx ? ' on' : '');
+    b.textContent = label;
+    b.onclick = () => {
+      curSpawnIdx = idx;
+      if (FLY.on) spawnAt(idx);
+      buildSpawnPanel();
+    };
+    box.appendChild(b);
+  };
+  if (list0.length) {
+    list0.forEach((_, i) => mk('出生点 ' + (i + 1), i));
+  } else {
+    mk('地图中心', 0);
+  }
+}
+buildSpawnPanel();
+
 MAPS.forEach((M, i) => {
   const d = document.createElement('div');
   d.className = 'item';
@@ -1395,18 +1447,43 @@ function toggleFps(force) {
     // 飞行观察需要看地形: 未开则自动打开
     const st = el('s-term');
     if (st && !st.classList.contains('on')) st.onclick();
-    // 进入点: 建筑群中心、中位高度上方 3m, 平视前方
     if (!state.world) return;
-    _bx.setFromObject(buildGrp);
-    const c = _bx.getCenter(new THREE.Vector3());
-    camera.position.set(c.x, c.y + 300, c.z);
-    cam.pitch = 0;
-    setCamRot();
+    spawnAt(curSpawnIdx);          // 有游戏出生点用出生点, 否则中心
     canvas.requestPointerLock?.();
+    const sp = el('spawn-panel');
+    if (sp) sp.classList.add('show');
   } else {
     if (document.pointerLockElement) document.exitPointerLock();
+    const sp = el('spawn-panel');
+    if (sp) sp.classList.remove('show');
     fit();
   }
+}
+
+/* 出生点: 把游戏坐标(米,Z-up,厘米已预乘)换算到查看器世界坐标并落点。
+   游戏(x,y,z) -> 根旋转(-90°x)+mirror(y取反) 后的世界: wx=gx, wy=gz, wz=-gy。
+   需再加上 root 的居中偏移(-c)与 alignTerrain 的偏差, 直接用实测:
+   世界 = (游戏x, 游戏z, -游戏y) + rootOffset。rootOffset 在 load 里 = -boxCenter。 */
+const _spawnTmp = new THREE.Vector3();
+function spawnAt(idx) {
+  const list = SPAWNS[curFile] || [];
+  let wx, wy, wz;
+  if (list.length) {
+    const g = list[Math.min(idx, list.length - 1)];   // 游戏厘米 [x,y,z]
+    // root.localToWorld: 局部 = 游戏 (x,y,z) → 世界 = root.position + (x, z, -y)(含 mirror)
+    _spawnTmp.set(g[0], g[2], -g[1]);
+    root.updateMatrixWorld(true);
+    _spawnTmp.applyMatrix4(root.matrixWorld);
+    wx = _spawnTmp.x; wy = _spawnTmp.y + 170; wz = _spawnTmp.z;   // 眼高 1.7m
+  } else {
+    // 无真实出生数据: 建筑群中心
+    _bx.setFromObject(buildGrp);
+    const c = _bx.getCenter(new THREE.Vector3());
+    wx = c.x; wy = c.y + 300; wz = c.z;
+  }
+  camera.position.set(wx, wy, wz);
+  cam.pitch = 0;
+  setCamRot();
 }
 
 /* 鼠标锁定 */
@@ -1453,18 +1530,58 @@ function flyMove(dt) {
   // 触屏摇杆推得越远越快(0~1 幅度映射到速度)
   const touchMag = (stick.active && mag0 > 0.08) ? Math.min(mag0, 1) : 1;
 
-  // 子步: 单帧位移超过 50cm 就拆成多步, 大 dt/掉帧时不再"瞬移"穿景
+  // 子步: 单帧位移超过 50cm 就拆成多步, 大 dt/掉帧时不再"瞬移"穿景。
+  // 每子步做一次前方射线(0.8m)——命中建筑/地形则该步取消, 实现"沿墙滑行",
+  // 与游戏一致: 只能走空中或通道, 不能穿楼板/墙体。射线单根成本可控。
   const stepLen = 50;
   const total = speed * touchMag * dt;
   const steps = Math.min(8, Math.max(1, Math.ceil(total / stepLen)));
   const sdt = dt / steps;
   const mv = speed * touchMag * sdt;
+  const _dir = new THREE.Vector3(), _org = new THREE.Vector3();
   for (let i = 0; i < steps; i++) {
+    let moved = false;
     if (L > 0) {
-      camera.position.x += dx * mv;
-      camera.position.z += dz * mv;
+      // 前方探测: 水平速度方向(归一化的 dx,dz 是世界系), 射线从眼睛打向前
+      _dir.set(dx * speed * touchMag, dy * speed * touchMag, dz * speed * touchMag);
+      const dl = _dir.length();
+      if (dl > 1e-6) {
+        _dir.multiplyScalar(1 / dl);
+        _org.copy(camera.position);
+        _ray.set(_org, _dir);
+        _ray.far = Math.max(80, dl + 60);       // 本步位移 + 60cm 身体半径
+        let hit = false;
+        for (const g of [buildGrp, termGrp]) {
+          if (!g || !g.visible) continue;
+          if (_ray.intersectObject(g, true).length) { hit = true; break; }
+        }
+        _ray.far = 1e7;
+        if (!hit) {
+          camera.position.x += dx * mv;
+          camera.position.z += dz * mv;
+          moved = true;
+        } else {
+          // 撞墙滑行: 水平被挡但允许垂直分量继续(升/降绕过)
+          if (dy) camera.position.y += dy * mv;
+        }
+      }
+    } else {
+      moved = true;
     }
-    if (dy) camera.position.y += dy * mv;
+    if (dy && (L === 0 || moved)) {
+      // 垂直碰撞: 升/降方向打一根短射线, 防穿楼板/地面
+      _dir.set(0, dy, 0);
+      _org.copy(camera.position);
+      _ray.set(_org, _dir);
+      _ray.far = mv + 60;
+      let vhit = false;
+      for (const g of [buildGrp, termGrp]) {
+        if (!g || !g.visible) continue;
+        if (_ray.intersectObject(g, true).length) { vhit = true; break; }
+      }
+      _ray.far = 1e7;
+      if (!vhit) camera.position.y += dy * mv;
+    }
   }
 
   // 世界盒钳制: 允许略微飞出, 但不让钻到地图底下深处
