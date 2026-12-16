@@ -284,7 +284,7 @@
   <span class="kbd-hint"><kbd>滚轮</kbd>变焦</span>
   <span class="kbd-hint"><kbd>WASD</kbd>/<kbd>方向键</kbd>移动</span>
   <span class="kbd-hint"><kbd>空格</kbd>升 <kbd>Ctrl</kbd>降 <kbd>Shift</kbd>加速</span>
-  <span class="kbd-hint"><kbd>1</kbd>~<kbd>6</kbd> 切图 · <kbd>F</kbd> 聚焦</span>
+  <span class="kbd-hint"><kbd>1</kbd>~<kbd>2</kbd> 切图 · <kbd>F</kbd> 聚焦</span>
   <span class="touch-hint">单指转视角 · 双指平移/缩放</span>
 </div>
 
@@ -335,25 +335,15 @@ import * as THREE from 'three';
    配置
    ══════════════════════════════════════════════════════════════ */
 const MAPS = [
-  { file: 'changgongxigu.bin', name: '长弓溪谷', key: '3' },
-  { file: 'linghaodaba.bin',   name: '零号大坝', key: '5' },
-  { file: 'hangtianjidi.bin',  name: '航天基地', key: '4' },
-  { file: 'az3.bin',           name: 'AZ3',      key: '1' },
-  { file: 'bakeshen.bin',      name: '巴别神',   key: '2' },
-  { file: 'lobby.bin',         name: '大厅',     key: '6' },
+  { file: 'hangtianjidi.bin',  name: '航天基地', key: '1' },
+  { file: 'bakeshen.bin',      name: '巴克什（待核实）', key: '2' },
 ];
 const ROOT = './Physx/';
 
-/* 游戏内实际出生点(复活点, 游戏坐标米, Z-up)。
-   来源: azlm 地图数据 azlm-maplist.json; 暂只有航天基地, 其余图回退地图中心。 */
-const SPAWNS = {
-  'hangtianjidi.bin': [
-    [-273.064,-140,-78.388],[-274.69,-133,-260.041],[54.218,-85,-69.73],
-    [103.716,-85,-100.85],[128.293,-90,75.625],[-93.633,-90,-74.37],
-    [-121.686,-82,47.88],[117.596,-20,-16.234],
-  ].map(a => [a[0]*100, a[1]*100, a[2]*100]),   // → 厘米
-};
-// 出生点面板 DOM 由 buildSpawnPanel() 生成(见 UI 段)
+/* 出生点数据暂不提供: 此前的 8 个坐标无法证实属于航天基地, 其坐标变换也未验证,
+   不作为真实出生点展示。飞行落点统一使用建筑群中心, 并明确标注"未经校准"。
+   Physx/ 下其余 .bin 文件仍保留, 只是不再列入可选地图。 */
+// 落点面板 DOM 由 buildSpawnPanel() 生成(见 UI 段)
 let curSpawnIdx = 0;
 
 /* 地形摆放 —— 离线求解(建筑底面高度 vs 脚下地形高度 相关性最高者) */
@@ -1268,31 +1258,22 @@ function fit() {
    ══════════════════════════════════════════════════════════════ */
 const list = el('list');
 
-/* 出生点面板: 有真实出生点的图列出按钮, 否则只有"地图中心" */
+/* 落点面板: 目前只有"地图中心"一项, 且明确标注未经校准(无真实出生点数据) */
 const spawnPanel = document.createElement('div');
 spawnPanel.id = 'spawn-panel';
-spawnPanel.innerHTML = '<div class="sp-h">出生点</div><div class="sp-list" id="sp-list"></div>';
+spawnPanel.innerHTML = '<div class="sp-h">飞行落点</div><div class="sp-list" id="sp-list"></div>';
 document.body.appendChild(spawnPanel);
 function buildSpawnPanel() {
   const box = el('sp-list');
   box.innerHTML = '';
-  const list0 = SPAWNS[curFile] || [];
-  const mk = (label, idx) => {
-    const b = document.createElement('button');
-    b.className = 'sp-item' + (idx === curSpawnIdx ? ' on' : '');
-    b.textContent = label;
-    b.onclick = () => {
-      curSpawnIdx = idx;
-      if (FLY.on) spawnAt(idx);
-      buildSpawnPanel();
-    };
-    box.appendChild(b);
+  const b = document.createElement('button');
+  b.className = 'sp-item on';
+  b.textContent = '地图中心（未经校准）';
+  b.onclick = () => {
+    curSpawnIdx = 0;
+    if (FLY.on) spawnAt(0);
   };
-  if (list0.length) {
-    list0.forEach((_, i) => mk('出生点 ' + (i + 1), i));
-  } else {
-    mk('地图中心', 0);
-  }
+  box.appendChild(b);
 }
 buildSpawnPanel();
 
@@ -1448,7 +1429,7 @@ function toggleFps(force) {
     const st = el('s-term');
     if (st && !st.classList.contains('on')) st.onclick();
     if (!state.world) return;
-    spawnAt(curSpawnIdx);          // 有游戏出生点用出生点, 否则中心
+    spawnAt(curSpawnIdx);          // 建筑群中心落点(未经校准)
     canvas.requestPointerLock?.();
     const sp = el('spawn-panel');
     if (sp) sp.classList.add('show');
@@ -1460,27 +1441,11 @@ function toggleFps(force) {
   }
 }
 
-/* 出生点: 把游戏坐标(米,Z-up,厘米已预乘)换算到查看器世界坐标并落点。
-   游戏(x,y,z) -> 根旋转(-90°x)+mirror(y取反) 后的世界: wx=gx, wy=gz, wz=-gy。
-   需再加上 root 的居中偏移(-c)与 alignTerrain 的偏差, 直接用实测:
-   世界 = (游戏x, 游戏z, -游戏y) + rootOffset。rootOffset 在 load 里 = -boxCenter。 */
-const _spawnTmp = new THREE.Vector3();
+/* 落点: 暂无可信出生点数据, 一律落在建筑群中心(未经校准, 不代表游戏内复活点)。 */
 function spawnAt(idx) {
-  const list = SPAWNS[curFile] || [];
-  let wx, wy, wz;
-  if (list.length) {
-    const g = list[Math.min(idx, list.length - 1)];   // 游戏厘米 [x,y,z]
-    // root.localToWorld: 局部 = 游戏 (x,y,z) → 世界 = root.position + (x, z, -y)(含 mirror)
-    _spawnTmp.set(g[0], g[2], -g[1]);
-    root.updateMatrixWorld(true);
-    _spawnTmp.applyMatrix4(root.matrixWorld);
-    wx = _spawnTmp.x; wy = _spawnTmp.y + 170; wz = _spawnTmp.z;   // 眼高 1.7m
-  } else {
-    // 无真实出生数据: 建筑群中心
-    _bx.setFromObject(buildGrp);
-    const c = _bx.getCenter(new THREE.Vector3());
-    wx = c.x; wy = c.y + 300; wz = c.z;
-  }
+  _bx.setFromObject(buildGrp);
+  const c = _bx.getCenter(new THREE.Vector3());
+  const wx = c.x, wy = c.y + 300, wz = c.z;
   camera.position.set(wx, wy, wz);
   cam.pitch = 0;
   setCamRot();
