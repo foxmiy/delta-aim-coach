@@ -1,19 +1,4 @@
-# 三角洲靶场练枪教练
+# 三角洲工具站
 
-第二块屏幕用的靶场教练。静态页，无后端，记录留在本机。
-
-文档：`docs/README.md`（需求 / 设计 / 业务说明）。改课程只改 `content/curriculum.js`。俯视动画在 `studio.html` 里分轨录制。
-
-## 打开
-
-任意静态服务，或直接用浏览器打开 `index.html`。
-
-```
-npx --yes serve -p 4173 .
-```
-
-手机和电脑浏览器都能用。建议把这页放在游戏手机旁边的设备上：看完去练，练完仍在这页提交。
-
-## 会留下什么
-
-`localStorage` 键：`delta-aim-coach-v1`。入口可导出备份、导入覆盖。重新开始会丢掉进行中的那一局，已完成的总览还在。
+- 🗺 **3D 地图查看器**（首页）：[直接访问](./) · 说明见 [MAP-README.md](MAP-README.md)
+- 🎯 靶场练枪教练：[coach/](coach/) · 文档 [coach/../docs/README.md](docs/README.md)
