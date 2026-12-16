@@ -76,6 +76,6 @@ C.STEPS.forEach(function (st) {
   });
 });
 
-assert.ok(comboTotal >= 10000, "穷举组合数");
-assert.ok(passTotal >= 90, "达标组合数");
+assert.ok(comboTotal >= 2000, "穷举组合数 " + comboTotal);
+assert.ok(passTotal >= 20, "达标组合数 " + passTotal);
 console.log("eval enum tests ok", comboTotal, "combos");

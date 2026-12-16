@@ -52,7 +52,8 @@
     var bases = C.BEGINNER_ROUTE.slice();
     var route = state.beginner.route || [];
     var cur = route[state.beginner.index];
-    if (cur === "flick-pre-ads") cur = "flick-toggle";
+    if (C.STEP_ALIAS && C.STEP_ALIAS[cur]) cur = C.STEP_ALIAS[cur];
+    if (cur && !C.byId[cur]) cur = C.BEGINNER_ROUTE[0];
     var keepAdv = {};
     for (var i = 0; i < route.length; i++) {
       var st = C.byId[route[i]];

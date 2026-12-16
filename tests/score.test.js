@@ -70,12 +70,12 @@ var missShot = S.buildEval(recoil, { hit: "lt50", hs: "ge60", freq: ["none", "no
 assert.strictEqual(missShot.lines[0], recoil.evalFocus.miss);
 var mix = S.buildEval(recoil, { hit: "ge85", hs: "ge60", freq: ["many", "rare", "none"] });
 assert.ok(mix.lines.some(function (l) { return l.indexOf("往回压") >= 0; }));
-assert.ok(mix.lines.some(function (l) { return l.indexOf("压过头") >= 0; }));
-var noFire = C.byId["track-no-fire"];
+assert.ok(mix.lines.some(function (l) { return l.indexOf("按死扫") >= 0; }));
+var noFire = C.byId["live-nest"];
 assert.deepStrictEqual(S.buildEval(noFire, { freq: ["none", "none", "none"] }).lines, []);
 assert.ok(
   S.buildEval(noFire, { freq: ["many", "none", "none"] }).lines.some(function (l) {
-    return l.indexOf("眼睛盯着头") >= 0;
+    return l.indexOf("出门先听") >= 0;
   })
 );
 C.STEPS.forEach(function (st) {
@@ -92,12 +92,12 @@ C.STEPS.forEach(function (st) {
   var both = S.buildEval(st, { hit: "lt50", hs: "lt20", freq: none });
   assert.strictEqual(both.lines[0], st.evalFocus.both, st.id + " both");
 });
-var peekMid = S.buildEval(C.byId["peek-crouch"], {
+var peekMid = S.buildEval(C.byId["peek-drill"], {
   hit: "50-70",
   hs: "20-40",
   freq: ["none", "none", "none"],
 });
-assert.ok(peekMid.lines[0].indexOf("蹲探") >= 0 || peekMid.lines[0].indexOf("收回") >= 0);
+assert.ok(peekMid.lines[0].indexOf("红线") >= 0 || peekMid.lines[0].indexOf("即回") >= 0);
 assert.ok(peekMid.lines[0].indexOf("边滑边开火") < 0);
 
 var days = S.averageByDay([

@@ -2,7 +2,7 @@
 
 第二块屏幕用的靶场教练。静态页，无后端，记录留在本机。
 
-文档：`docs/README.md`（需求 / 设计 / 业务说明）。改课程只改 `content/curriculum.js`。
+文档：`docs/README.md`（需求 / 设计 / 业务说明）。改课程只改 `content/curriculum.js`。俯视动画在 `studio.html` 里分轨录制。
 
 ## 打开
 

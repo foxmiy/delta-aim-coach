@@ -59,14 +59,14 @@ var byDay = Store.stepHistoryByDay(state, "recoil-ads");
 assert.strictEqual(byDay.length, 1);
 assert.strictEqual(byDay[0].count, 2);
 
-assert.strictEqual(state.beginner.route.length, 13);
-Store.addAdvanced(state, "recoil-ads-open");
-assert.strictEqual(state.beginner.route[2], "recoil-ads-open");
-assert.strictEqual(state.beginner.route[3], "flick-toggle");
+assert.strictEqual(state.beginner.route.length, 6);
+Store.addAdvanced(state, "recoil-hold");
+assert.strictEqual(state.beginner.route[2], "recoil-hold");
+assert.strictEqual(state.beginner.route[3], "track-fire");
 Store.markDone(state, "recoil-ads");
 assert.ok(Store.isDone(state, "recoil-ads"));
-Store.goToStep(state, "recoil-ads-open");
-assert.strictEqual(state.beginner.route[state.beginner.index], "recoil-ads-open");
+Store.goToStep(state, "recoil-hold");
+assert.strictEqual(state.beginner.route[state.beginner.index], "recoil-hold");
 
 var sid = state.beginner.sessionId;
 Store.restartBeginner(state);
@@ -85,7 +85,7 @@ mem[Store.KEY] = JSON.stringify({
 });
 var migrated = Store.load();
 assert.ok(migrated.beginner.route.indexOf("flick-hold") < 0);
-assert.strictEqual(migrated.beginner.route[migrated.beginner.index], "flick-toggle");
+assert.strictEqual(migrated.beginner.route[migrated.beginner.index], "recoil-ads");
 assert.strictEqual(migrated.beginner.route[0], "prep-global");
 assert.ok(migrated.beginner.route.indexOf("recoil-ads") > 0);
 
@@ -103,7 +103,7 @@ mem[Store.KEY] = JSON.stringify({
 });
 var dropped = Store.load();
 assert.ok(dropped.beginner.route.indexOf("flick-pre-ads") < 0);
-assert.strictEqual(dropped.beginner.route[dropped.beginner.index], "flick-toggle");
+assert.strictEqual(dropped.beginner.route[dropped.beginner.index], "recoil-ads");
 
 state = fresh();
 Store.startBeginner(state);
@@ -112,8 +112,8 @@ Store.submit(state, "recoil-ads", {
   hs: "ge60",
   freq: ["none", "none", "none"],
 });
-Store.addAdvanced(state, "flick-hold");
-assert.ok(state.beginner.route.indexOf("flick-hold") > state.beginner.route.indexOf("flick-toggle"));
+Store.addAdvanced(state, "recoil-hold");
+assert.ok(state.beginner.route.indexOf("recoil-hold") > state.beginner.route.indexOf("recoil-ads"));
 
 var done = Store.completeBeginner(state);
 assert.strictEqual(done.ok, true);
@@ -129,7 +129,7 @@ assert.strictEqual(layers.latest.filter(function (a) { return a.id === "recoil";
 assert.strictEqual(layers.past.filter(function (a) { return a.id === "recoil"; })[0].score, null);
 
 Store.startBeginner(state);
-Store.submit(state, "flick-toggle", {
+Store.submit(state, "track-fire", {
   hit: "70-85",
   hs: "20-40",
   freq: ["none", "rare", "none"],
@@ -137,7 +137,7 @@ Store.submit(state, "flick-toggle", {
 Store.completeBeginner(state);
 layers = Store.moduleRadarLayers(state);
 assert.strictEqual(layers.latest.filter(function (a) { return a.id === "recoil"; })[0].score, null);
-assert.ok(layers.latest.filter(function (a) { return a.id === "flick"; })[0].score != null);
+assert.ok(layers.latest.filter(function (a) { return a.id === "track"; })[0].score != null);
 assert.strictEqual(layers.past.filter(function (a) { return a.id === "recoil"; })[0].score, 100);
 assert.strictEqual(Store.overviewTrend(state).length, 2);
 

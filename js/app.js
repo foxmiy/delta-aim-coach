@@ -3,6 +3,7 @@
   var S = window.CoachScore;
   var N = window.CoachNotes;
   var Store = window.CoachStore;
+  var Viz = window.PeekViz;
   var app = document.getElementById("app");
   var state = Store.load();
   var overlay = null;
@@ -401,7 +402,7 @@
       w +
       " " +
       h +
-      '" role="img" aria-label="七模块评分">' +
+      '" role="img" aria-label="五节评分">' +
       grid +
       spokes +
       live +
@@ -747,8 +748,10 @@
   }
 
   function stepDetailBody(st) {
+    var viz = st.viz && Viz ? Viz.board(st.viz, 0.55) : "";
     return (
       '<div class="kvs">' +
+      viz +
       "<p><span class=\"k\">目的</span> " +
       esc(st.purpose) +
       "</p>" +
@@ -802,6 +805,7 @@
       "</div>";
     html += '<div class="home-actions stack">';
     html += '<button type="button" data-act="guide">查阅</button>';
+    html += '<a class="btn-link" href="studio.html">俯视绘制台</a>';
     html += '<button type="button" class="primary" data-act="start-b">开始初学</button>';
     html += '<button type="button" data-act="start-w">开始热身</button>';
     html += '<div class="row"><button type="button" data-act="export">导出备份</button>';
@@ -819,6 +823,23 @@
       html += '<button type="button" data-jump="' + esc(m.id) + '">' + esc(m.name) + "</button>";
     });
     html += "</nav>";
+    html += '<div class="card"><h3>交战循环</h3><ol>';
+    (C.LOOP || []).forEach(function (row) {
+      html += "<li>" + esc(row) + "</li>";
+    });
+    html += "</ol></div>";
+    html += '<div class="card kvs"><h3>武器库</h3>';
+    (C.ARSENAL || []).forEach(function (row) {
+      html +=
+        "<p><span class=\"k\">" +
+        esc(row.name) +
+        "</span> 用：" +
+        esc(row.use) +
+        "。不用：" +
+        esc(row.skip) +
+        "</p>";
+    });
+    html += "</div>";
     html +=
       '<div class="card"><h3>怎么练</h3><ol>' +
       C.PRINCIPLES.map(function (p) {
@@ -833,19 +854,8 @@
       "</ul></div>";
     C.MODULES.forEach(function (m) {
       html += '<section class="guide-mod" id="mod-' + esc(m.id) + '"><h2>' + esc(m.name) + " · " + esc(m.assist) + "</h2>";
-      if (m.id === "attack") {
-        html += '<div class="card kvs"><h3>何时用</h3>';
-        C.ATTACK_WHEN.forEach(function (row) {
-          html +=
-            "<p><span class=\"k\">" +
-            esc(row.name) +
-            "</span> 用：" +
-            esc(row.use) +
-            "。不用：" +
-            esc(row.skip) +
-            "</p>";
-        });
-        html += "</div>";
+      if (m.id === "combo" || m.id === "live") {
+        html += '<div class="card"><h3>这一节从库里挑什么</h3><p class="muted">按上面的交战循环走，中间按前提抽一把武器。不是另开一套打法。</p></div>';
       }
       C.stepsOf(m.id).forEach(function (st) {
         html += '<article class="guide-step card kvs" id="step-' + esc(st.id) + '">';
@@ -877,6 +887,7 @@
     html += '<div class="head-block">';
     html += '<h2 class="step-name">' + esc(step.name) + "</h2>";
     html += '<p class="brief">' + esc(step.purpose) + "</p>";
+    if (step.viz && Viz) html += Viz.board(step.viz);
     html += '<div class="row">';
     html += '<button type="button" class="icon-btn" data-act="detail">详细说明</button>';
     if (step.kind !== "intro") html += '<button type="button" class="icon-btn" data-act="history">历史</button>';
@@ -1094,6 +1105,7 @@
   function render() {
     stopMarquee();
     stopRadarPlay();
+    if (Viz) Viz.stop();
     var route = parseHash();
     var html = "";
     if (route.page === "guide") html = renderGuide();
@@ -1115,6 +1127,7 @@
       if (radarMode === "play") startRadarPlay();
       else paintRadar(1, false);
     }
+    if (Viz) Viz.mount();
   }
 
   function confirm(opts, fn) {
@@ -1238,6 +1251,14 @@
     if (detail) {
       overlay = { kind: "detail", stepId: detail };
       render();
+      return;
+    }
+    if (act === "viz-replay") {
+      var btn = e.target.closest(".viz-board");
+      if (btn && Viz) {
+        var stage = btn.querySelector(".viz-stage") || btn.querySelector("svg");
+        Viz.play(stage, btn.getAttribute("data-clip"));
+      }
       return;
     }
     if (act === "home") go("#/");

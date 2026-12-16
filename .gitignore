@@ -1,3 +1,6 @@
 Thumbs.db
 .DS_Store
 *.log
+
+# 离线工作数据(700MB, 含 110MB 3mf 超 GitHub 单文件限制)
+tmp-maps/
