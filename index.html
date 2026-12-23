@@ -77,7 +77,7 @@
   #ctrl-layers .place-btn{display:flex;align-items:center;gap:8px;width:100%;
     margin-bottom:5px;padding:8px 10px;text-align:left}
   #ctrl-layers .place-btn .pd{width:8px;height:8px;border-radius:50%;flex:none}
-  #ctrl-layers .place-btn .pd.ally{background:#35d07f;box-shadow:0 0 6px #35d07f}
+  #ctrl-layers .place-btn .pd.ally{background:#3fa9ff;box-shadow:0 0 6px #3fa9ff}
   #ctrl-layers .place-btn .pd.enemy{background:#ff4d5e;box-shadow:0 0 6px #ff4d5e}
   #ctrl-layers .place-btn kbd{margin-left:auto}
   /* 触屏常驻放置按钮(仅手机/窄屏显示): 始终可触摸, 复用 placeUnit; 桌面不显示 */
@@ -218,8 +218,8 @@
   #fly-btn.on{background:#1c4d7c;border-color:#3d84c6}
   /* 当前页面固定为飞行模式，不提供退出入口；保留内部状态避免旧事件失效。 */
   #fly-btn{display:none !important}
-  /* 控制面板只保留速度、流畅画质和队友/敌人显示。 */
-  #ctrl-display-h,#ctrl-display,#ctrl-quality-h,#ctrl-status-h,#ctrl-status,#ctrl-note-h,#ctrl-note,.ctrl-note{display:none !important}
+  /* 控制面板保留速度、屏幕方向、画质和队友/敌人显示。 */
+  #ctrl-display-h,#ctrl-display,#ctrl-status-h,#ctrl-status,#ctrl-note-h,#ctrl-note,.ctrl-note{display:none !important}
   #c-approx{display:none !important}
   #ctrl-layers-h{font-size:0}
   #ctrl-layers-h::after{content:'队友 / 敌人';font-size:12px}
@@ -332,7 +332,7 @@
       color:#dfe9f6;backdrop-filter:blur(6px);touch-action:manipulation}
     #place-fab button:active{background:rgba(63,169,255,.3)}
     #place-fab .pd{width:8px;height:8px;border-radius:50%;flex:none}
-    #place-fab .pd.ally{background:#35d07f;box-shadow:0 0 6px #35d07f}
+    #place-fab .pd.ally{background:#3fa9ff;box-shadow:0 0 6px #3fa9ff}
     #place-fab .pd.enemy{background:#ff4d5e;box-shadow:0 0 6px #ff4d5e}
 
     #spawn-btn{display:flex}
@@ -382,11 +382,122 @@
       color:#cfe8ff;backdrop-filter:blur(6px);padding:0;line-height:1}
     #vbtn button:active{background:rgba(63,169,255,.3)}
   }
+
+  /* ================= 首页：地图选择 ================= */
+  body.home #top, body.home #side, body.home #ctrl, body.home #btm,
+  body.home #hud, body.home #fps-hint, body.home #spawn-panel,
+  body.home #crosshair, body.home #stick, body.home #vbtn,
+  body.home #fly-btn, body.home #spawn-btn, body.home #place-fab,
+  body.home #sheet-handle, body.home #mark-panel, body.home #spawn-toast,
+  body.home #load, body.home #err { display:none !important; }
+
+  #home{position:fixed;inset:0;z-index:100;display:none;place-items:center;
+    padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right))
+      max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));
+    background:
+      radial-gradient(120% 90% at 12% -12%,rgba(63,169,255,.20),transparent 56%),
+      radial-gradient(85% 75% at 108% 112%,rgba(126,224,192,.12),transparent 62%),
+      #070a0f;overflow-y:auto}
+  #home.show{display:flex;align-items:center;justify-content:center}
+  #home::before{content:'';position:fixed;inset:0;pointer-events:none;
+    background-image:linear-gradient(rgba(120,160,220,.055) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(120,160,220,.055) 1px,transparent 1px);
+    background-size:44px 44px;mask-image:radial-gradient(80% 70% at 50% 45%,#000 30%,transparent 100%)}
+  .home-inner{position:relative;width:min(860px,100%);text-align:center;margin:auto}
+  .home-kicker{font-size:11px;letter-spacing:2.4px;color:#7f93ad;text-transform:uppercase}
+  .home-kicker i{color:var(--accent);font-style:normal}
+  .home-inner h1{font-size:clamp(26px,5vw,38px);line-height:1.15;margin:10px 0 8px;letter-spacing:.04em}
+  .home-sub{margin:0 auto;max-width:520px;color:#9aaabd;font-size:12.5px;line-height:1.7}
+  .home-maps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;
+    margin-top:26px;text-align:left}
+  @media (max-width:620px){.home-maps{grid-template-columns:1fr;margin-top:18px}}
+  .map-card{--mc:#5fb6ff;position:relative;display:flex;flex-direction:column;
+    padding:0;overflow:hidden;border:1px solid rgba(120,160,220,.25);border-radius:16px;
+    background:linear-gradient(165deg,rgba(20,28,40,.96),rgba(11,16,24,.96));
+    color:var(--fg);cursor:pointer;text-align:left;transition:transform .16s,border-color .16s,box-shadow .16s}
+  .map-card.bakeshen{--mc:#f0b45d}
+  .map-card:hover,.map-card:focus-visible{transform:translateY(-3px);
+    background:linear-gradient(165deg,rgba(24,34,48,.98),rgba(12,18,26,.98));
+    border-color:var(--mc);box-shadow:0 12px 36px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.04) inset}
+  .map-card:active{transform:translateY(-1px)}
+  .map-art{position:relative;height:128px;overflow:hidden;
+    background:
+      radial-gradient(90% 120% at 22% 8%,rgba(95,182,255,.24),transparent 58%),
+      linear-gradient(135deg,rgba(63,169,255,.10),rgba(10,16,24,.2))}
+  .map-card.bakeshen .map-art{background:
+      radial-gradient(90% 120% at 22% 8%,rgba(240,181,93,.26),transparent 58%),
+      linear-gradient(135deg,rgba(240,181,93,.10),rgba(10,16,24,.2))}
+  .map-art::before,.map-art::after{content:'';position:absolute;inset:0;pointer-events:none}
+  .map-art::before{background-image:linear-gradient(rgba(190,215,245,.12) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(190,215,245,.12) 1px,transparent 1px);
+    background-size:26px 26px;transform:rotate(-8deg) scale(1.25);opacity:.7}
+  .map-art::after{background:linear-gradient(180deg,transparent 35%,rgba(7,10,15,.9))}
+  .map-art .glyph{position:absolute;left:18px;top:16px;width:46px;height:46px;
+    display:grid;place-items:center;border-radius:12px;
+    border:1px solid color-mix(in srgb,var(--mc) 55%,transparent);
+    background:rgba(8,12,18,.55);color:var(--mc);font-size:20px;font-weight:700;
+    box-shadow:0 4px 16px rgba(0,0,0,.35)}
+  .map-art .tag{position:absolute;right:14px;bottom:12px;font-size:10px;letter-spacing:.6px;
+    color:var(--mc);border:1px solid color-mix(in srgb,var(--mc) 45%,transparent);
+    border-radius:20px;padding:2px 9px;background:rgba(8,12,18,.55)}
+  .map-body{padding:13px 16px 16px;display:flex;flex-direction:column;gap:5px}
+  .map-title{display:flex;align-items:center;gap:10px}
+  .map-title b{font-size:17px;letter-spacing:.03em}
+  .map-key{margin-left:auto;font-size:10px;color:#8fa4bd;border:1px solid var(--line);
+    border-radius:5px;padding:1px 6px}
+  .map-body small{font-size:11.5px;color:#8fa0b5;line-height:1.55}
+  .home-foot{margin-top:22px;font-size:11px;color:#65758a;line-height:1.7}
+  .home-foot b{color:#9fb3cc;font-weight:500}
+
+  /* 查看器顶栏「返回地图」与加载/错误操作 */
+  #home-btn{display:inline-flex;align-items:center;gap:4px;flex:none;
+    padding:5px 10px;border-radius:7px;font-size:11.5px;line-height:1;
+    border:1px solid var(--line);background:rgba(17,21,29,.72);color:#cfe0f5}
+  #home-btn:hover{border-color:var(--line2);background:#1b2330}
+  #load .cancel{margin-top:16px;min-width:120px}
+  #err .err-acts{display:flex;gap:8px;margin-top:14px}
+  #err .err-acts button{flex:1;padding:8px 10px}
+
+  /* 屏幕方向设置 */
+  #ctrl-orient .obtns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  #ctrl-orient .obtns button{padding:7px 3px;font-size:11.5px;min-height:32px;white-space:nowrap}
+  #orient-info{font-size:10.5px;line-height:1.55;color:#8794a8;margin-top:7px;
+    white-space:normal;word-break:break-word}
+  #orient-info.warn{color:#ffcf7a}
+  #orient-info.ok{color:#8ce99a}
+  /* 手机/窄屏：控制面板或浏览点面板展开时隐藏右侧常驻放置按钮，避免挡住面板内容；收起后恢复 */
+  body.panel-open #place-fab{display:none !important}
 </style>
 </head>
 <body>
 
+<div id="home" class="show">
+  <div class="home-inner">
+    <div class="home-kicker">DELTA FORCE · <i>地图态势</i></div>
+    <h1>选择地图</h1>
+    <p class="home-sub">选择地图进入查看器。</p>
+    <div class="home-maps">
+      <button class="map-card hangtian" type="button" data-map="0">
+        <div class="map-art"><span class="glyph">航</span><span class="tag">SPACE CENTER</span></div>
+        <div class="map-body">
+          <div class="map-title"><b>航天基地</b><span class="map-key">1</span></div>
+          <small>8 个浏览点</small>
+        </div>
+      </button>
+      <button class="map-card bakeshen" type="button" data-map="1">
+        <div class="map-art"><span class="glyph">巴</span><span class="tag">BRAKKESH</span></div>
+        <div class="map-body">
+          <div class="map-title"><b>巴克什</b><span class="map-key">2</span></div>
+          <small>11 个浏览点</small>
+        </div>
+      </button>
+    </div>
+    <div class="home-foot">选择地图进入查看器 · 按 <b>1</b> / <b>2</b> 可快速进入</div>
+  </div>
+</div>
+
 <div id="top">
+  <button id="home-btn" type="button" title="返回地图选择">‹ 地图</button>
   <div class="logo">DELTA FORCE · <i>地图态势</i></div>
   <div class="chip" id="c-model">—</div>
   <div class="chip approx" id="c-approx" title="两图建筑与地形直接使用各自 DFCOL 原始几何；本地实验，不部署">
@@ -407,7 +518,7 @@
     <div class="sw on" id="s-build"><i></i>建筑</div>
     <div class="sw" id="s-term"><i></i>DFCOL 地形（高度场）</div>
     <div class="sw on" id="s-water"><i></i>水面</div>
-    <button class="place-btn" id="place-ally" type="button" title="沿屏幕中心准星射线，在命中的可见场景表面放置一个绿色队友（快捷键 Q）"><span class="pd ally"></span>队友<kbd>Q</kbd></button>
+    <button class="place-btn" id="place-ally" type="button" title="沿屏幕中心准星射线，在命中的可见场景表面放置一个蓝色队友（快捷键 Q）"><span class="pd ally"></span>队友<kbd>Q</kbd></button>
     <button class="place-btn" id="place-enemy" type="button" title="沿屏幕中心准星射线，在命中的可见场景表面放置一个红色敌人（快捷键 E）"><span class="pd enemy"></span>敌人<kbd>E</kbd></button>
     <div class="sw on" id="s-loot"><i></i>物资</div>
     <div class="sw on" id="s-obj"><i></i>目标</div>
@@ -426,12 +537,21 @@
     <div class="srow"><span>转向灵敏度</span><input type="range" id="sp-r" min="10" max="300" value="100"><b id="sp-r-v">1.0×</b></div>
     <button id="sp-reset" style="width:100%;margin-top:8px">恢复默认 (1.0×)</button>
   </div>
+  <div class="h" id="ctrl-orient-h">屏幕方向</div>
+  <div class="b" id="ctrl-orient">
+    <div class="obtns">
+      <button id="orient-auto" class="on" type="button" title="不锁定方向，页面随设备方向自适应">跟随设备</button>
+      <button id="orient-land" type="button" title="尝试锁定横屏">横屏</button>
+      <button id="orient-port" type="button" title="尝试锁定竖屏">竖屏</button>
+    </div>
+    <div id="orient-info">跟随设备方向，页面随屏幕尺寸自适应。</div>
+  </div>
   <div class="h" id="ctrl-quality-h">画质</div>
   <div class="b" id="ctrl-quality">
     <div style="display:grid;grid-template-columns:1fr;gap:6px">
       <button id="q-low" class="on">流畅</button>
-      <button id="q-mid" style="display:none">标准</button>
-      <button id="q-high" style="display:none">高清</button>
+      <button id="q-mid">标准</button>
+      <button id="q-high">高清</button>
     </div>
     <div id="q-info" style="font-size:11px;color:var(--dim);margin-top:7px">—</div>
   </div>
@@ -472,7 +592,7 @@
 <button id="spawn-btn" title="循环切换浏览点（用户校准点 X/Y/Z 原样精确设置；其余 X/Z 用户修正原值、Y 取最高真实表面 +1m 眼高推算，待校准；无真实命中不移动）"><b>⟳</b>点位</button>
 <button id="spawn-fab" type="button" aria-expanded="false" aria-controls="spawn-panel" title="展开浏览点列表">浏览点 ▸</button>
 <div id="place-fab">
-  <button id="place-ally-fab" type="button" title="沿屏幕中心准星射线放置绿色队友（触屏按钮，无命中不放置）"><span class="pd ally"></span>队友</button>
+  <button id="place-ally-fab" type="button" title="沿屏幕中心准星射线放置蓝色队友（触屏按钮，无命中不放置）"><span class="pd ally"></span>队友</button>
   <button id="place-enemy-fab" type="button" title="沿屏幕中心准星射线放置红色敌人（触屏按钮，无命中不放置）"><span class="pd enemy"></span>敌人</button>
 </div>
 <div id="mark-panel">
@@ -494,6 +614,7 @@
   <div class="t" id="ld-t">加载中…</div>
   <div class="bar"><i id="ld-bar"></i></div>
   <div class="p" id="ld-p">0%</div>
+  <button id="load-cancel" class="cancel" type="button">返回地图</button>
 </div></div>
 <div id="err"></div>
 
@@ -518,8 +639,8 @@ const SAND_TILE_CM = 3000;   // 通用沙地纹理按 30m 平铺；仅近似，�
 /* DFCOL 全图几何/高度场真源: 按地图 .bin 文件名查表。
    巴克什用高度场承载地形(配准见 TERRAIN); 航天整图切到 DFCOL 原始坐标(不冒用 .bin 配准)。 */
 const DFCOL_URLS = {
-  'hangtianjidi.bin': './assets/dfcol/SpaceCenter_WithEvent.dfcol',
-  'bakeshen.bin':     './assets/dfcol/Brakkesh.dfcol',
+  'hangtianjidi.bin': 'https://pub-0653922b98d34c81b746f465b438bae7.r2.dev/SpaceCenter_WithEvent.dfcol',
+  'bakeshen.bin':     'https://pub-0653922b98d34c81b746f465b438bae7.r2.dev/Brakkesh.dfcol',
 };
 
 /* 浏览点（可配置）。两类点严格区分：
@@ -1351,7 +1472,7 @@ function buildTerrainDFCOL(data, lay) {
    标注
    ══════════════════════════════════════════════════════════════ */
 const ENT = {
-  ally:  { c: 0x35d07f, k: 1.0 },
+  ally:  { c: 0x3fa9ff, k: 1.0 },
   enemy: { c: 0xff4d5e, k: 1.0 },
   loot:  { c: 0xffc44d, k: 0.6 },
   obj:   { c: 0xc07bff, k: 1.4 },
@@ -1365,6 +1486,34 @@ const UNIT_HALF = 90;
 /* 由「队友 / 敌人」按钮放置的标记: 复用 entGrp 的实例化网格, 存本图局部坐标
    (mirror 内坐标, 与 setEntities 的输入一致), 切图重建实体时清空。 */
 const placedUnits = [];
+
+/* 头顶标记以屏幕像素计大小，不随距离缩小。 */
+function makeUnitMarkerMaterial(color) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.beginPath();
+  ctx.moveTo(32, 4);
+  ctx.lineTo(60, 32);
+  ctx.lineTo(32, 60);
+  ctx.lineTo(4, 32);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.PointsMaterial({
+    color: 0xffffff, map: texture, size: 18, sizeAttenuation: false,
+    transparent: true, alphaTest: 0.1, depthTest: false, depthWrite: false,
+  });
+}
+const unitMarkerMaterials = {
+  ally: makeUnitMarkerMaterial('#3fa9ff'),
+  enemy: makeUnitMarkerMaterial('#ff4d5e'),
+};
 
 function buildEntities() {
   if (entGrp) { root.remove(entGrp); entGrp.traverse(o => o.geometry && o.geometry.dispose()); }
@@ -1383,6 +1532,17 @@ function buildEntities() {
     im.count = 0; im.frustumCulled = false; im.userData.kind = k; im.userData.unit = unit;
     entGrp.add(im);
   }
+  for (const kind of ['ally', 'enemy']) {
+    const markerGeometry = new THREE.BufferGeometry();
+    markerGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(400 * 3), 3));
+    markerGeometry.setDrawRange(0, 0);
+    const markers = new THREE.Points(markerGeometry, unitMarkerMaterials[kind]);
+    markers.name = kind + '-head-markers';
+    markers.userData.kind = kind;
+    markers.frustumCulled = false;
+    markers.renderOrder = 100;
+    entGrp.add(markers);
+  }
   mirror.add(entGrp);
 }
 const _dm = new THREE.Object3D();
@@ -1392,6 +1552,7 @@ function setEntities(list) {
   for (const k of Object.keys(ENT)) by[k] = [];
   for (const e of list) (by[e.kind] || by.loot).push(e);
   for (const im of entGrp.children) {
+    if (!im.isInstancedMesh) continue;
     const arr = by[im.userData.kind] || [];
     im.count = Math.min(arr.length, im.instanceMatrix.count);
     for (let i = 0; i < im.count; i++) {
@@ -1403,6 +1564,20 @@ function setEntities(list) {
       im.setMatrixAt(i, _dm.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
+  }
+  for (const kind of ['ally', 'enemy']) {
+    const markers = entGrp.getObjectByName(kind + '-head-markers');
+    if (!markers) continue;
+    const positions = markers.geometry.getAttribute('position');
+    const units = by[kind].slice(0, positions.count);
+    units.forEach((e, i) => {
+      const lift = Number.isFinite(e.lift) ? e.lift : UNIT_HALF;
+      positions.setXYZ(i, e.x, e.y, e.z + lift + UNIT_HALF + 50);
+    });
+    positions.needsUpdate = true;
+    markers.geometry.setDrawRange(0, units.length);
+    const unitMesh = entGrp.children.find(o => o.isInstancedMesh && o.userData.kind === kind);
+    markers.visible = !unitMesh || unitMesh.visible;
   }
 }
 /* 对外接口:喂游戏坐标(厘米,Z 向上) */
@@ -1826,8 +2001,8 @@ const _cv = new THREE.Vector3();
 /* ══════════════════════════════════════════════════════════════
    加载
    ══════════════════════════════════════════════════════════════ */
-async function fetchBin(url) {
-  const r = await fetch(url);
+async function fetchBin(url, signal) {
+  const r = await fetch(url, signal ? { signal } : undefined);
   if (!r.ok) throw new Error(`HTTP ${r.status} — ${url}`);
   const len = +(r.headers.get('Content-Length') || 0);
   if (!r.body || !len) return new Uint8Array(await r.arrayBuffer());
@@ -1835,6 +2010,7 @@ async function fetchBin(url) {
   const ch = []; let got = 0;
   const _ldT0 = performance.now();
   for (;;) {
+    if (signal && signal.aborted) throw new DOMException('已取消加载', 'AbortError');
     const { done, value } = await rd.read();
     if (done) break;
     ch.push(value); got += value.length;
@@ -1863,8 +2039,8 @@ function dfcolParser() {
   if (!dfcolParserP) dfcolParserP = import('./dfcol-loader.js').then(m => m.parseDFCOL);
   return dfcolParserP;
 }
-function loadDFCOLTerrain(url, onProg) {
-  return fetchArrayBuffer(url).then(async ab => {
+function loadDFCOLTerrain(url, onProg, signal) {
+  return fetchArrayBuffer(url, signal, 'default').then(async ab => {
     const parse = await dfcolParser();
     return parse(ab, { onProgress: onProg });
   });
@@ -1873,7 +2049,17 @@ function loadDFCOLTerrain(url, onProg) {
 async function load(idx) {
   if (idx === cur) return;
   const seq = ++loadSeq;
+  if (loadCtrl) { loadCtrl.abort(); loadCtrl = null; }
+  const ctrl = loadCtrl = new AbortController();
   cur = idx;
+  setViewerMode(true);             // 进入查看器：隐藏首页、显示加载层
+  /* 已保存的方向偏好必须在启动这次加载的同一个用户手势内尝试锁定：
+     load 由地图卡点击 / 键盘 1-2 同步调用，此时仍在指针/按键事件里，
+     浏览器才接受 screen.orientation.lock；无手势时不伪造锁定结果。 */
+  if (!orientAttempted && orientMode !== 'auto') {
+    orientAttempted = true;
+    applyOrientation(orientMode);
+  }
   disposeHtreplayLocal();          // 切图先清掉上一张图的真实源网格与碰撞引用
   const M = MAPS[idx];
   curFile = M.file;
@@ -1885,48 +2071,18 @@ async function load(idx) {
   el('ld-t').textContent = '读取 ' + M.name;
 
   try {
-    /* 两张图都并行加载 DFCOL 全图: 巴克什用高度场承载地形, 航天整图切到
-       DFCOL 建筑 + 高度场。失败只影响渲染内容, 不阻断页面。
-       先接住 rejection, 避免在 await 之前触发 unhandledrejection。 */
+    /* 两图的建筑和地形均来自 DFCOL，旧 .bin 不参与场景渲染。 */
     const dfcolUrl = DFCOL_URLS[M.file];
-    const dfcolP = dfcolUrl
-      ? loadDFCOLTerrain(dfcolUrl, (f, msg) => {
-          el('ld-p').textContent = Math.round(f * 100) + '% · ' + msg;
-        }).then(v => ({ v }), e => ({ e }))
-      : null;
-
-    const buf = await fetchBin(ROOT + M.file);
-    if (seq !== loadSeq) return;         // 更快的一次切图已接管
-    el('ld-t').textContent = '解析 …';
-    await new Promise(r => setTimeout(r, 0));
+    if (!dfcolUrl) throw new Error('此地图没有可用的 DFCOL 数据');
+    el('ld-t').textContent = '读取地图数据 …';
+    const dfcol = await loadDFCOLTerrain(dfcolUrl, (f, msg) => {
+      if (seq === loadSeq) el('ld-p').textContent = Math.round(f * 100) + '% · ' + msg;
+    }, ctrl.signal);
     if (seq !== loadSeq) return;
-    const t0 = performance.now();
-    data = parseBin(buf);
-    const lay = solveLayout(data.tiles);
-    const dtP = Math.round(performance.now() - t0);
-    /* dfcolOnly: 该图整图以 DFCOL 原始坐标为渲染坐标系(航天), 不做 .bin 配准,
-       也不叠加 htreplay 源地表。 */
+    data = { dfcol };
     const dfcolOnly = !!(TERRAIN[M.file] && TERRAIN[M.file].dfcolOnly);
-
-    let dfcolUsed = false, dfcolNote = '';
-    if (dfcolP) {
-      el('ld-t').textContent = '解析 DFCOL 地形 …';
-      el('ld-bar').style.width = '0%';
-      const r = await dfcolP;
-      if (seq !== loadSeq) return;
-      if (r.v) {
-        data.dfcol = r.v;
-        dfcolUsed = true;
-      } else {
-        data.dfcol = null;
-        dfcolNote = dfcolOnly
-          ? 'DFCOL 加载失败：航天的建筑/地形均未渲染'
-          : 'DFCOL 地形加载失败，使用内置地形';
-        console.warn('[dfcol] 地形加载失败，回退内置地形', r.e);
-      }
-    } else {
-      data.dfcol = null;
-    }
+    const dfcolUsed = true;
+    let dfcolNote = '';
 
     disposeEdges();                       // 释放上一张图的描边
     for (const g of [buildGrp, termGrp, entGrp]) {
@@ -1935,13 +2091,14 @@ async function load(idx) {
       g.traverse(o => o.geometry && o.geometry.dispose());
     }
     buildGrp = termGrp = entGrp = null;
+    cullList.length = 0;                  // 旧图的逐实例剔除列表不再引用已释放网格
     clearMark();                 // 切图时清掉上一张图的标记
 
     /* 两图均以各自原始 DFCOL 承载: 建筑只用 DFCOL 三角实例, 地形只用 DFCOL 高度场。
        .bin / htreplay 只解析用于计数, 不参与渲染, 不做 .bin 地形回退或叠加。 */
     buildGrp = buildBuildingsDFCOL(data);
     mirror.add(buildGrp);
-    termGrp = buildTerrainDFCOL(data, lay);
+    termGrp = buildTerrainDFCOL(data);
     if (!termGrp) {
       dfcolNote = 'DFCOL 地形不可用：不渲染 .bin 近似地形（无可靠配准）';
     }
@@ -1996,15 +2153,118 @@ async function load(idx) {
     toggleFps(true);
     startTest(el('s-test').classList.contains('on'));
     el('load').classList.remove('show');
+    showSoftGLNotice();              // 进入地图后仍能看到软件渲染诊断, 不被首页初始化清掉
   } catch (e) {
-    if (seq !== loadSeq) return;       // 过期切图不得清理或覆盖新图的状态
+    if (seq !== loadSeq) return;       // 过期切图/返回首页不得清理或覆盖新状态
     cur = -1;                          // 允许同一张图在失败后重新加载
     disposeHtreplayLocal();
     el('load').classList.remove('show');
-    el('err').textContent = '加载失败:' + M.name + '\n\n' + e.message + '\n\n' + (e.stack || '');
-    el('err').classList.add('show');
+    showLoadError(M, e);
     console.error(e);
+  } finally {
+    if (loadCtrl === ctrl) loadCtrl = null;
   }
+}
+
+/* 首页/查看器切换与场景清理。
+   返回首页时必须：取消在途加载、隐藏加载/错误遮罩、释放当前地图场景，
+   并把飞行输入、摇杆、标记与浏览点缓存归零，避免旧状态或输入残留。 */
+function setViewerMode(on) {
+  document.body.classList.toggle('home', !on);
+  el('home').classList.toggle('show', !on);
+}
+
+function disposeViewerScene() {
+  startTest(false);
+  if (entGrp) {
+    mirror.remove(entGrp);
+    entGrp.traverse(o => o.geometry && o.geometry.dispose());
+    entGrp = null;
+  }
+  disposeHtreplayLocal();
+  disposeEdges();
+  for (const g of [buildGrp, termGrp]) {
+    if (!g) continue;
+    mirror.remove(g);
+    g.traverse(o => o.geometry && o.geometry.dispose());
+  }
+  buildGrp = termGrp = null;
+  cullList.length = 0;
+  data = null;
+  state.world = null;
+  state.gameBox = null;
+  cur = -1;                 // 关键：返回首页后同一张地图可再次进入并重新加载
+  curFile = '';
+  curSpawns = [];
+  curPointCfg = null;
+  curSpawnIdx = 0;
+  activeSpawnIdx = -1;
+  pointScanSeq++;
+  pointResCache = [];
+  placedUnits.length = 0;
+  clearMark();
+  setMarkEnabled(false);
+  const testSwitch = el('s-test');
+  if (testSwitch) testSwitch.classList.remove('on');
+  FLY.on = false;
+  el('fps-hint').classList.remove('show');
+  el('crosshair').classList.remove('show');
+  const sp = el('spawn-panel');
+  if (sp) sp.classList.remove('show');
+  const listBox = el('sp-list');
+  if (listBox) listBox.innerHTML = '';
+  const spHead = el('sp-h');
+  if (spHead) spHead.textContent = '浏览点';
+  /* 清掉未释放的触摸/键盘输入，避免回到首页后方向或移动继续生效 */
+  for (const id of ptrs.keys()) {
+    try { canvas.releasePointerCapture(id); } catch (_) {}
+  }
+  keys.clear();
+  ptrs.clear();
+  drag = null;
+  pinch = 0;
+  stick.active = false; stick.id = null; stick.x = 0; stick.y = 0;
+  const knob = el('stick-knob');
+  if (knob) knob.style.transform = 'translate(0px,0px)';
+  vkeys.up = vkeys.down = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  [...el('list').children].forEach(c => c.classList.remove('on'));
+  el('load').classList.remove('show');
+  el('err').classList.remove('show');
+  const ldp = el('ld-p'); if (ldp) ldp.textContent = '0%';
+  const ldb = el('ld-bar'); if (ldb) ldb.style.width = '0%';
+}
+
+function showHome() {
+  ++loadSeq;                        // 作废所有在途加载
+  if (loadCtrl) { loadCtrl.abort(); loadCtrl = null; }
+  disposeViewerScene();
+  setViewerMode(false);
+}
+
+/* 加载失败：给出重试与返回首页两个明确出口，不让错误遮罩挡住地图入口。 */
+function showLoadError(M, e) {
+  const box = el('err');
+  box.innerHTML = '';
+  const title = document.createElement('div');
+  title.style.fontWeight = '600';
+  title.textContent = '加载失败：' + M.name;
+  const msg = document.createElement('div');
+  msg.style.marginTop = '8px';
+  msg.textContent = (e && e.message) ? e.message : String(e || '未知错误');
+  const acts = document.createElement('div');
+  acts.className = 'err-acts';
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = '重试';
+  retry.onclick = () => { el('err').classList.remove('show'); load(MAPS.indexOf(M)); };
+  const home = document.createElement('button');
+  home.type = 'button';
+  home.textContent = '返回地图';
+  home.onclick = showHome;
+  acts.append(retry, home);
+  box.append(title, msg, acts);
+  box.classList.add('show');
 }
 
 /* 把地形对齐到建筑。
@@ -2068,6 +2328,7 @@ let htCollision = [], htClipInfo = null, htFocused = false;
 let htReplacesOldTerrain = false;      // 源地表已加载时默认隐藏旧近似地形
 let oldTerrainOn = false;              // 回退开关：允许用户临时恢复旧地形
 let loadSeq = 0;
+let loadCtrl = null;          // 当前地图加载的 AbortController：切图/返回首页时取消
 
 const HT_COLOR_LINEAR = (() => {
   const a = new Uint8Array(256);
@@ -2078,9 +2339,9 @@ const HT_COLOR_LINEAR = (() => {
   return a;
 })();
 
-async function fetchArrayBuffer(url) {
-  // 本地实验资产会被重新生成；禁止缓存，避免页面拿到旧的局部切片。
-  const r = await fetch(url, { cache: 'no-store' });
+async function fetchArrayBuffer(url, signal, cache = 'no-store') {
+  // 仅地图 DFCOL 允许浏览器按服务器缓存策略复用；实验切片仍保持不缓存。
+  const r = await fetch(url, signal ? { cache, signal } : { cache });
   if (!r.ok) throw new Error('HTTP ' + r.status + ' — ' + url);
   return r.arrayBuffer();
 }
@@ -2439,6 +2700,15 @@ document.body.appendChild(spawnPanel);
 /* 窄屏/触屏收起入口: 只在窄屏生效, 桌面保持原面板; 折叠后按钮留在左上角,
    始终可见可点, 再点一次展开并恢复浏览点列表。 */
 const spawnNarrowMQ = matchMedia('(max-width:900px), (pointer:coarse)');
+/* 窄屏两个面板都会占据右侧/大部分画面；任一展开时让常驻放置按钮让位。 */
+function syncFabOverlap() {
+  const ctrlEl = el('ctrl');
+  const spEl = document.getElementById('spawn-panel');
+  const narrow = matchMedia('(max-width:900px), (pointer:coarse)').matches;
+  const ctrlOpen = !!ctrlEl && !ctrlEl.classList.contains('collapsed');
+  const spawnOpen = !!spEl && spEl.classList.contains('show') && !spEl.classList.contains('collapsed');
+  document.body.classList.toggle('panel-open', !!narrow && (ctrlOpen || spawnOpen));
+}
 function setSpawnCollapsed(collapsed) {
   const on = !!collapsed && spawnNarrowMQ.matches;   // 桌面不折叠
   spawnPanel.classList.toggle('collapsed', on);
@@ -2455,6 +2725,7 @@ function setSpawnCollapsed(collapsed) {
     fab.textContent = on ? '浏览点 ▸' : '浏览点 ▾';
     fab.title = on ? '展开浏览点列表' : '收起浏览点列表';
   }
+  syncFabOverlap();
 }
 const spawnToggle = el('sp-toggle');
 function toggleSpawnPanel() {
@@ -2475,7 +2746,7 @@ if (spawnFab) {
 }
 /* 首次进入按当前宽度决定: 窄屏默认收起, 不遮住画面; 桌面始终展开 */
 setSpawnCollapsed(spawnNarrowMQ.matches);
-spawnNarrowMQ.addEventListener('change', e => { if (!e.matches) setSpawnCollapsed(false); });
+spawnNarrowMQ.addEventListener('change', e => { setSpawnCollapsed(e.matches); });
 /* 面板可能被收起/滚出视野, 失败的可见反馈另外抬到面板外的浮层 */
 const spawnToast = document.createElement('div');
 spawnToast.id = 'spawn-toast';
@@ -2579,6 +2850,18 @@ MAPS.forEach((M, i) => {
   list.appendChild(d);
 });
 
+/* 首页地图卡、顶栏返回地图、加载中取消入口 */
+document.querySelectorAll('#home .map-card').forEach(card => {
+  card.onclick = () => {
+    const i = +card.dataset.map;
+    if (MAPS[i]) load(i);
+  };
+});
+const homeBtn = el('home-btn');
+if (homeBtn) homeBtn.onclick = showHome;
+const loadCancel = el('load-cancel');
+if (loadCancel) loadCancel.onclick = showHome;
+
 const sw = (id, fn) => {
   const e = el(id);
   e.onclick = () => { e.classList.toggle('on'); fn(e.classList.contains('on')); };
@@ -2635,7 +2918,7 @@ const QUALITY = {
   high: { pr: 1.5,  label: '高清' },
 };
 let quality = 'low';
-function setQuality(q) {
+function setQuality(q, save = true) {
   if (!QUALITY[q]) return;
   quality = q;
   const pr = Math.min(QUALITY[q].pr, devicePixelRatio || 1);
@@ -2645,7 +2928,7 @@ function setQuality(q) {
   const g = renderer.getContext();
   el('q-info').textContent =
     `${g.drawingBufferWidth}×${g.drawingBufferHeight} (像素比 ${pr})`;
-  try { localStorage.setItem('dfQuality', q); } catch (_) {}
+  if (save) { try { localStorage.setItem('dfQuality', q); } catch (_) {} }
 }
 /* ---- 相机速度 ---- */
 // 先读回上次设置,再绑定滑条(否则界面显示会与真实值脱节)
@@ -2686,6 +2969,128 @@ el('q-low').onclick  = () => setQuality('low');
 el('q-mid').onclick  = () => setQuality('mid');
 el('q-high').onclick = () => setQuality('high');
 
+/* ---- 屏幕方向 ----
+   偏好保存后启动时恢复；真正的方向锁定只在用户操作（点击按钮或首次触摸/按键）时
+   尝试，因为浏览器只允许在手势内请求锁定。失败/不支持时明确提示手动旋转，
+   只有锁定请求成功且实际方向与目标一致才显示“已锁定”。 */
+const ORIENT_KEY = 'dfOrientation';
+const ORIENT_LABEL = { auto: '跟随设备', landscape: '横屏', portrait: '竖屏' };
+const ORIENT_BTN = { auto: 'orient-auto', landscape: 'orient-land', portrait: 'orient-port' };
+let orientMode = 'auto';
+let orientLockVerified = false;
+let orientAttempted = false;
+
+function orientNowType() {
+  try { return (window.screen && screen.orientation && screen.orientation.type) || ''; } catch (_) { return ''; }
+}
+function orientNowLabel() {
+  const t = orientNowType();
+  if (t.indexOf('landscape') === 0) return '横屏';
+  if (t.indexOf('portrait') === 0) return '竖屏';
+  return '未知方向';
+}
+function setOrientInfo(text, kind) {
+  const box = el('orient-info');
+  if (!box) return;
+  box.textContent = text || '';
+  box.classList.toggle('warn', kind === 'warn');
+  box.classList.toggle('ok', kind === 'ok');
+}
+function syncOrientButtons() {
+  Object.keys(ORIENT_BTN).forEach(k => {
+    const b = el(ORIENT_BTN[k]);
+    if (b) b.classList.toggle('on', k === orientMode);
+  });
+}
+function orientSupported() {
+  try { return !!(window.screen && screen.orientation && typeof screen.orientation.lock === 'function'); }
+  catch (_) { return false; }
+}
+function orientationManualHint(mode, detail) {
+  const target = ORIENT_LABEL[mode] || mode;
+  const text = `无法自动锁定${target}${detail ? '（' + detail + '）' : ''}。` +
+    `请手动旋转设备为${target}；页面会按实际屏幕尺寸自适应。`;
+  setOrientInfo(text, 'warn');
+  showPointToast(text);
+  return false;
+}
+async function applyOrientation(mode) {
+  orientLockVerified = false;
+  if (mode === 'auto') {
+    try { if (window.screen && screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (_) {}
+    setOrientInfo(`跟随设备：当前${orientNowLabel()}，页面按屏幕尺寸自适应。`, 'ok');
+    return true;
+  }
+  const target = mode === 'landscape' ? 'landscape' : 'portrait';
+  if (!orientSupported()) return orientationManualHint(mode, '浏览器不支持');
+  try {
+    await screen.orientation.lock(target);
+    await new Promise(r => setTimeout(r, 250));   // 给浏览器实际旋转留出时间再核对
+    const now = orientNowType();
+    if (!now) return orientationManualHint(mode, '无法确认当前方向');
+    if (!now.startsWith(target)) {
+      return orientationManualHint(mode, `浏览器返回成功但当前仍为${orientNowLabel()}`);
+    }
+    orientLockVerified = true;
+    setOrientInfo(`已锁定${ORIENT_LABEL[mode]}（浏览器已接受方向锁定）。`, 'ok');
+    return true;
+  } catch (e) {
+    return orientationManualHint(mode, (e && e.name) || '浏览器拒绝');
+  }
+}
+function chooseOrientation(mode) {
+  if (!ORIENT_LABEL[mode]) return;
+  orientMode = mode;
+  orientAttempted = true;
+  try { localStorage.setItem(ORIENT_KEY, mode); } catch (_) {}
+  syncOrientButtons();
+  applyOrientation(mode);
+}
+Object.keys(ORIENT_BTN).forEach(k => {
+  const b = el(ORIENT_BTN[k]);
+  if (b) b.onclick = () => chooseOrientation(k);
+});
+try {
+  const saved = localStorage.getItem(ORIENT_KEY);
+  if (saved && ORIENT_LABEL[saved]) orientMode = saved;
+} catch (_) {}
+syncOrientButtons();
+if (orientMode === 'auto') {
+  setOrientInfo(`跟随设备：当前${orientNowLabel()}，页面按屏幕尺寸自适应。`, 'ok');
+} else {
+  setOrientInfo(`已保存偏好：${ORIENT_LABEL[orientMode]}。点击对应按钮或首次触摸页面时会尝试自动锁定；` +
+    '不支持或被拒绝时请手动旋转设备。');
+}
+function attemptSavedOrientation() {
+  if (orientAttempted) return;
+  if (document.body.classList.contains('home')) return;   // 首页不抢先触发方向锁定
+  orientAttempted = true;
+  if (orientMode !== 'auto') applyOrientation(orientMode);
+}
+addEventListener('pointerdown', attemptSavedOrientation, true);
+addEventListener('keydown', attemptSavedOrientation, true);
+function onOrientationChanged() {
+  if (orientMode === 'auto') {
+    setOrientInfo(`跟随设备：当前${orientNowLabel()}，页面按屏幕尺寸自适应。`, 'ok');
+    return;
+  }
+  const now = orientNowType();
+  if (!now) return;
+  if (now.startsWith(orientMode)) {
+    if (orientLockVerified) setOrientInfo(`已锁定${ORIENT_LABEL[orientMode]}（浏览器已接受方向锁定）。`, 'ok');
+    else {
+      orientLockVerified = false;
+      setOrientInfo(`当前已为${ORIENT_LABEL[orientMode]}（由手动旋转生效），但浏览器未确认自动锁定。`);
+    }
+  } else {
+    orientLockVerified = false;
+    setOrientInfo(`当前为${orientNowLabel()}，未处于目标${ORIENT_LABEL[orientMode]}；` +
+      `请手动旋转设备或重新点「${ORIENT_LABEL[orientMode]}」尝试锁定。`, 'warn');
+  }
+}
+try { screen.orientation.addEventListener('change', onOrientationChanged); } catch (_) {}
+addEventListener('orientationchange', onOrientationChanged);
+
 /* ══════════════════════════════════════════════════════════════
    移动端适配
    ══════════════════════════════════════════════════════════════ */
@@ -2706,6 +3111,7 @@ function setCtrlCollapsed(collapsed) {
     sheet.textContent = on ? '控制' : '收起';
     sheet.title = on ? '展开控制面板' : '收起控制面板';
   }
+  syncFabOverlap();
 }
 if (sheet && panel) {
   sheet.onclick = () => {
@@ -2716,10 +3122,10 @@ if (sheet && panel) {
   setCtrlCollapsed(true);   // 触屏/窄屏默认收起, 让画面占满
 }
 mobileMQ.addEventListener('change', e => {
-  if (!e.matches) setCtrlCollapsed(false);
+  setCtrlCollapsed(e.matches);
 });
 
-// 页面统一使用流畅画质，不读取旧的本地画质设置。
+// 画质选择写入本地设置，启动时恢复；未保存过默认流畅，软件渲染仍自动降到流畅。
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -2790,6 +3196,7 @@ function toggleFps(force) {
     if (sp) sp.classList.remove('show');
     fit();
   }
+  syncFabOverlap();
 }
 
 /* 浏览点相机位置。两类点严格区分：
@@ -3307,11 +3714,19 @@ window.__MAP = {
   get placedUnits() { return placedUnits.slice(); },
 };
 
-quality = 'low'; // 页面固定使用流畅画质，避免旧的本地设置恢复标准/高清
-setQuality(quality);
+let savedQuality = 'low';
+try {
+  const q = localStorage.getItem('dfQuality');
+  if (QUALITY[q]) savedQuality = q;
+} catch (_) {}
+setQuality(savedQuality, false);
+// 软件渲染自动降到流畅，但不覆盖用户已保存的偏好。
+if (softGL && savedQuality !== 'low') setQuality('low', false);
 
-// 软件渲染额外提示
-if (softGL) {
+// 软件渲染额外提示：首页不显示，进入地图成功后再显示；返回首页时由清理逻辑收起。
+let softGLTimer = 0;
+function showSoftGLNotice() {
+  if (!softGL) return;
   const box = el('err');
   box.innerHTML = '⚠ 检测到浏览器正在用 <b>CPU 软件渲染</b>(Microsoft Basic Render),' +
     '性能会很低。<br><br>解决办法:<br>' +
@@ -3320,13 +3735,15 @@ if (softGL) {
     '· 检查显卡驱动是否正常<br><br>' +
     '<span style="color:#8794a8">已自动切换到最低画质,可勉强浏览。</span>';
   box.classList.add('show');
-  setTimeout(() => box.classList.remove('show'), 15000);
+  clearTimeout(softGLTimer);
+  softGLTimer = setTimeout(() => box.classList.remove('show'), 15000);
 }
 
 fallbackSky();
 setupSky();
 try { if (new URLSearchParams(location.search).get('mark') === '1') setMarkEnabled(true); } catch (_) {}
-load(0);   // 默认航天基地（地形片较多，便于观察沙地近似效果；按 2 可切到巴克什）
+/* 首次打开只显示地图选择首页，不自动加载任何地图数据。 */
+showHome();
 </script>
 </body>
 </html>
