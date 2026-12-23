@@ -437,7 +437,8 @@
   .map-card{--mc:#5fb6ff;position:relative;display:flex;flex-direction:column;
     padding:0;overflow:hidden;border:1px solid rgba(120,160,220,.25);border-radius:16px;
     background:linear-gradient(165deg,rgba(20,28,40,.96),rgba(11,16,24,.96));
-    color:var(--fg);cursor:pointer;text-align:left;transition:transform .16s,border-color .16s,box-shadow .16s}
+    color:var(--fg);cursor:pointer;text-align:left;transition:transform .16s,border-color .16s,box-shadow .16s;
+    touch-action:manipulation;-webkit-tap-highlight-color:transparent}
   .map-card.bakeshen{--mc:#f0b45d}
   .map-card:hover,.map-card:focus-visible{transform:translateY(-3px);
     background:linear-gradient(165deg,rgba(24,34,48,.98),rgba(12,18,26,.98));
@@ -2909,12 +2910,28 @@ MAPS.forEach((M, i) => {
   list.appendChild(d);
 });
 
-/* 首页地图卡、顶栏返回地图、加载中取消入口 */
+/* 首页地图卡、顶栏返回地图、加载中取消入口。
+   真机(尤其国内 X5/UC/微信内核)在 user-scalable 页面上会把快速双击判定为
+   双击缩放手势,两次 tap 全被吞掉、一个 click 都不下发,卡片就"没反应"。
+   双保险: CSS touch-action:manipulation 禁掉双击缩放; 同时监听 pointerup,
+   若 click 被吞(pointerup 后 350ms 内无 click)则用 pointerup 兜底进图。 */
 document.querySelectorAll('#home .map-card').forEach(card => {
-  card.onclick = () => {
+  const go = () => {
+    if (!document.body.classList.contains('home')) return;   // 已在加载/查看器中: 不重复进图
     const i = +card.dataset.map;
     if (MAPS[i]) load(i);
   };
+  card.onclick = go;
+  let pupT = 0;
+  card.addEventListener('pointerup', e => {
+    if (e.pointerType === 'mouse') return;           // 鼠标 click 不会被吞, 避免双触发
+    pupT = performance.now();
+    setTimeout(() => {                               // click 正常到达时 pupT 已清零, 不再兜底
+      if (pupT && performance.now() - pupT >= 340) { pupT = 0; go(); }
+    }, 350);
+  });
+  card.addEventListener('click', () => { pupT = 0; });
+  card.addEventListener('pointercancel', () => { pupT = 0; });   // 滑动滚动首页时取消兜底
 });
 const homeBtn = el('home-btn');
 if (homeBtn) homeBtn.onclick = showHome;
