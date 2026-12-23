@@ -2001,37 +2001,6 @@ const _cv = new THREE.Vector3();
 /* ══════════════════════════════════════════════════════════════
    加载
    ══════════════════════════════════════════════════════════════ */
-async function fetchBin(url, signal) {
-  const r = await fetch(url, signal ? { signal } : undefined);
-  if (!r.ok) throw new Error(`HTTP ${r.status} — ${url}`);
-  const len = +(r.headers.get('Content-Length') || 0);
-  if (!r.body || !len) return new Uint8Array(await r.arrayBuffer());
-  const rd = r.body.getReader();
-  const ch = []; let got = 0;
-  const _ldT0 = performance.now();
-  for (;;) {
-    if (signal && signal.aborted) throw new DOMException('已取消加载', 'AbortError');
-    const { done, value } = await rd.read();
-    if (done) break;
-    ch.push(value); got += value.length;
-    const pc = Math.round(got / len * 100);
-    el('ld-bar').style.width = pc + '%';
-    // 移动端网络慢,给出速度和预估剩余
-    const t = (performance.now() - _ldT0) / 1000;
-    const speed = t > 0.3 ? got / t : 0;
-    let extra = '';
-    if (speed > 1000) {
-      const eta = (len - got) / speed;
-      extra = ' · ' + (speed / 1048576).toFixed(1) + 'MB/s';
-      if (isFinite(eta) && eta > 1) extra += ' · 剩余 ' + Math.ceil(eta) + 's';
-    }
-    el('ld-p').textContent = pc + '% · ' + (got / 1048576).toFixed(1) +
-      ' / ' + (len / 1048576).toFixed(1) + ' MB' + extra;
-  }
-  const out = new Uint8Array(got); let q = 0;
-  for (const c of ch) { out.set(c, q); q += c.length; }
-  return out;
-}
 
 /* DFCOL 解析器按需动态加载(页面无常驻 script 标签), 只导入一次。 */
 let dfcolParserP = null;
@@ -2039,10 +2008,23 @@ function dfcolParser() {
   if (!dfcolParserP) dfcolParserP = import('./dfcol-loader.js').then(m => m.parseDFCOL);
   return dfcolParserP;
 }
+/* 加载并解析 DFCOL。进度分两段: 下载 0~50%, 解析 50~100%——下载用流式读取
+   按 Content-Length 折算(服务器不返回长度时显示已接收 MB), 解析沿用
+   parseDFCOL 的粗粒度回调映射到后半段, 两段衔接处进度单调不回跳。 */
 function loadDFCOLTerrain(url, onProg, signal) {
-  return fetchArrayBuffer(url, signal, 'default').then(async ab => {
+  const report = (f, msg) => { if (onProg) onProg(Math.min(Math.max(f, 0), 1), msg); };
+  const dlProg = (loaded, total) => {
+    if (total > 0) {
+      const mb = (loaded / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MB';
+      report(loaded / total * 0.5, '下载中 ' + mb);
+    } else {
+      report(0.02, '下载中 ' + (loaded / 1048576).toFixed(1) + ' MB');
+    }
+  };
+  return fetchArrayBuffer(url, signal, 'default', dlProg).then(async ab => {
+    report(0.5, '解析中 …');
     const parse = await dfcolParser();
-    return parse(ab, { onProgress: onProg });
+    return parse(ab, { onProgress: f => report(0.5 + f * 0.5, '解析中 …') });
   });
 }
 
@@ -2076,7 +2058,10 @@ async function load(idx) {
     if (!dfcolUrl) throw new Error('此地图没有可用的 DFCOL 数据');
     el('ld-t').textContent = '读取地图数据 …';
     const dfcol = await loadDFCOLTerrain(dfcolUrl, (f, msg) => {
-      if (seq === loadSeq) el('ld-p').textContent = Math.round(f * 100) + '% · ' + msg;
+      if (seq !== loadSeq) return;
+      const pc = Math.round(f * 100);
+      el('ld-p').textContent = pc + '% · ' + msg;
+      el('ld-bar').style.width = pc + '%';   // 进度条与文字同步, 下载/解析两段共用
     }, ctrl.signal);
     if (seq !== loadSeq) return;
     data = { dfcol };
@@ -2339,11 +2324,30 @@ const HT_COLOR_LINEAR = (() => {
   return a;
 })();
 
-async function fetchArrayBuffer(url, signal, cache = 'no-store') {
+async function fetchArrayBuffer(url, signal, cache = 'no-store', onProgress) {
   // 仅地图 DFCOL 允许浏览器按服务器缓存策略复用；实验切片仍保持不缓存。
   const r = await fetch(url, signal ? { cache, signal } : { cache });
   if (!r.ok) throw new Error('HTTP ' + r.status + ' — ' + url);
-  return r.arrayBuffer();
+  // 无进度回调或浏览器不支持流读取时按原整块读取。
+  if (!onProgress || !r.body || typeof r.body.getReader !== 'function') return r.arrayBuffer();
+  const len = +(r.headers.get('Content-Length') || 0);
+  const rd = r.body.getReader();
+  const chunks = []; let got = 0; let last = 0;
+  for (;;) {
+    if (signal && signal.aborted) throw new DOMException('已取消加载', 'AbortError');
+    const { done, value } = await rd.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    const now = performance.now();
+    if (now - last > 120) {          // 进度 UI 节流 ~8fps, 避免小分片刷屏
+      last = now;
+      onProgress(got, len);
+    }
+  }
+  onProgress(got, len || got);
+  const out = new Uint8Array(got); let q = 0;
+  for (const c of chunks) { out.set(c, q); q += c.length; }
+  return out.buffer;
 }
 
 function parseHtrBin(buf) {
