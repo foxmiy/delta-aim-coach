@@ -5,8 +5,9 @@ Thumbs.db
 # 离线工作数据(700MB, 含 110MB 3mf 超 GitHub 单文件限制)
 tmp-maps/
 
-# 两张地图从 R2 加载；本地副本可保留，不再加入 Git
-/assets/dfcol/Brakkesh.dfcol
-/assets/dfcol/SpaceCenter_WithEvent.dfcol
+# 原始 .dfcol 不入库: 站点分发 gzip 预压缩版(.gz), 本地原始件仅作再压缩源
+/assets/dfcol/*.dfcol
+
+# 旧 .bin 不参与渲染, 本地保留不加入 Git
 /Physx/bakeshen.bin
 /Physx/hangtianjidi.bin

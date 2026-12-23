@@ -660,10 +660,11 @@ const ROOT = './Physx/';
 const SKY_URL  = './assets/syferfontein_18d_clear_puresky_1k.hdr';
 const SAND_TILE_CM = 3000;   // 通用沙地纹理按 30m 平铺；仅近似，不代表真实地表
 /* DFCOL 全图几何/高度场真源: 按地图 .bin 文件名查表。
-   巴克什用高度场承载地形(配准见 TERRAIN); 航天整图切到 DFCOL 原始坐标(不冒用 .bin 配准)。 */
+   巴克什用高度场承载地形(配准见 TERRAIN); 航天整图切到 DFCOL 原始坐标(不冒用 .bin 配准)。
+   随站点同域分发(GitHub Pages), 无跨域依赖。 */
 const DFCOL_URLS = {
-  'hangtianjidi.bin': 'https://pub-0653922b98d34c81b746f465b438bae7.r2.dev/SpaceCenter_WithEvent.dfcol',
-  'bakeshen.bin':     'https://pub-0653922b98d34c81b746f465b438bae7.r2.dev/Brakkesh.dfcol',
+  'hangtianjidi.bin': './assets/dfcol/SpaceCenter_WithEvent.dfcol.gz',
+  'bakeshen.bin':     './assets/dfcol/Brakkesh.dfcol.gz',
 };
 
 /* 浏览点（可配置）。两类点严格区分：
@@ -2033,7 +2034,9 @@ function dfcolParser() {
 }
 /* 加载并解析 DFCOL。进度分两段: 下载 0~50%, 解析 50~100%——下载用流式读取
    按 Content-Length 折算(服务器不返回长度时显示已接收 MB), 解析沿用
-   parseDFCOL 的粗粒度回调映射到后半段, 两段衔接处进度单调不回跳。 */
+   parseDFCOL 的粗粒度回调映射到后半段, 两段衔接处进度单调不回跳。
+   地图文件为 gzip 预压缩(.dfcol.gz, 体积约为原始一半), 下载完成后用浏览器
+   原生 DecompressionStream 解压(现代浏览器均支持), 解压进度并入"解析中"。 */
 function loadDFCOLTerrain(url, onProg, signal) {
   const report = (f, msg) => { if (onProg) onProg(Math.min(Math.max(f, 0), 1), msg); };
   const dlProg = (loaded, total) => {
@@ -2044,11 +2047,20 @@ function loadDFCOLTerrain(url, onProg, signal) {
       report(0.02, '下载中 ' + (loaded / 1048576).toFixed(1) + ' MB');
     }
   };
-  return fetchArrayBuffer(url, signal, 'default', dlProg).then(async ab => {
-    report(0.5, '解析中 …');
-    const parse = await dfcolParser();
-    return parse(ab, { onProgress: f => report(0.5 + f * 0.5, '解析中 …') });
-  });
+  const gunzip = async gz => {
+    if (!('DecompressionStream' in window)) return gz;   // 极旧浏览器: 无压缩兜底不可用, 直接报错更诚实
+    const ds = new DecompressionStream('gzip');
+    const ab = await new Response(new Blob([gz]).stream().pipeThrough(ds)).arrayBuffer();
+    if (!ab || !ab.byteLength) throw new Error('解压后数据为空');
+    return ab;
+  };
+  return fetchArrayBuffer(url, signal, 'default', dlProg)
+    .then(gz => { report(0.5, '解压中 …'); return gunzip(gz); })
+    .then(async ab => {
+      report(0.52, '解析中 …');
+      const parse = await dfcolParser();
+      return parse(ab, { onProgress: f => report(0.52 + f * 0.48, '解析中 …') });
+    });
 }
 
 async function load(idx) {
