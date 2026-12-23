@@ -2036,8 +2036,28 @@ function dfcolParser() {
 /* 加载并解析 DFCOL。进度分两段: 下载 0~50%, 解析 50~100%——下载用流式读取
    按 Content-Length 折算(服务器不返回长度时显示已接收 MB), 解析沿用
    parseDFCOL 的粗粒度回调映射到后半段, 两段衔接处进度单调不回跳。
-   地图文件为 gzip 预压缩(.dfcol.gz, 体积约为原始一半), 下载完成后用浏览器
-   原生 DecompressionStream 解压(现代浏览器均支持), 解压进度并入"解析中"。 */
+   地图文件为 gzip 预压缩(.dfcol.gz, 体积约为原始一半), 下载完成后解压:
+   优先浏览器原生 DecompressionStream; 老内核(国内 X5/UC 等)没有该 API 或
+   解压失败时, 回退到内置 fflate 纯 JS 解压(vendor/fflate.browser.js)。 */
+let fflateGunzipP = null;
+function fflateGunzip() {
+  if (!fflateGunzipP) fflateGunzipP = import('./vendor/fflate.browser.js').then(m => m.gunzipSync);
+  return fflateGunzipP;
+}
+async function gunzipBuffer(gz, report) {
+  if ('DecompressionStream' in window) {
+    try {
+      const ds = new DecompressionStream('gzip');
+      const ab = await new Response(new Blob([gz]).stream().pipeThrough(ds)).arrayBuffer();
+      if (ab && ab.byteLength) return ab;
+    } catch (_) { /* 原生解压异常(老内核实现残缺): 落到 fflate */ }
+  }
+  report(0.5, '解压中(兼容模式) …');
+  const gunzipSync = await fflateGunzip();
+  const ab = gunzipSync(new Uint8Array(gz)).buffer;
+  if (!ab || !ab.byteLength) throw new Error('解压后数据为空');
+  return ab;
+}
 function loadDFCOLTerrain(url, onProg, signal) {
   const report = (f, msg) => { if (onProg) onProg(Math.min(Math.max(f, 0), 1), msg); };
   const dlProg = (loaded, total) => {
@@ -2048,15 +2068,8 @@ function loadDFCOLTerrain(url, onProg, signal) {
       report(0.02, '下载中 ' + (loaded / 1048576).toFixed(1) + ' MB');
     }
   };
-  const gunzip = async gz => {
-    if (!('DecompressionStream' in window)) return gz;   // 极旧浏览器: 无压缩兜底不可用, 直接报错更诚实
-    const ds = new DecompressionStream('gzip');
-    const ab = await new Response(new Blob([gz]).stream().pipeThrough(ds)).arrayBuffer();
-    if (!ab || !ab.byteLength) throw new Error('解压后数据为空');
-    return ab;
-  };
   return fetchArrayBuffer(url, signal, 'default', dlProg)
-    .then(gz => { report(0.5, '解压中 …'); return gunzip(gz); })
+    .then(gz => { report(0.5, '解压中 …'); return gunzipBuffer(gz, report); })
     .then(async ab => {
       report(0.52, '解析中 …');
       const parse = await dfcolParser();
