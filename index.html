@@ -218,12 +218,11 @@
   #fly-btn.on{background:#1c4d7c;border-color:#3d84c6}
   /* 当前页面固定为飞行模式，不提供退出入口；保留内部状态避免旧事件失效。 */
   #fly-btn{display:none !important}
-  /* 控制面板保留速度、屏幕方向、画质和队友/敌人显示。 */
+  /* 控制面板保留速度和画质；队友/敌人走右侧悬浮按钮，方向固定跟随设备。 */
   #ctrl-display-h,#ctrl-display,#ctrl-status-h,#ctrl-status,#ctrl-note-h,#ctrl-note,.ctrl-note{display:none !important}
   #c-approx{display:none !important}
-  #ctrl-layers-h{font-size:0}
-  #ctrl-layers-h::after{content:'队友 / 敌人';font-size:12px}
-  #ctrl-layers .sw#s-build,#ctrl-layers .sw#s-water,#ctrl-layers .sw#s-loot,#ctrl-layers .sw#s-obj,#ctrl-layers .sw#s-term{display:none}
+  /* 队友/敌人分组与屏幕方向分组整体隐藏(方向固定跟随设备) */
+  #ctrl-layers-h,#ctrl-layers,#ctrl-orient-h,#ctrl-orient{display:none !important}
   @media (pointer:coarse), (max-width:900px){ #fly-btn{display:none !important} }
   #fps-lock{display:none}
   #fps-lock.show{display:block}
@@ -303,21 +302,24 @@
     #sheet-handle.down{right:max(8px,env(safe-area-inset-right));border-radius:10px}
     #sheet-handle:active{background:rgba(63,169,255,.3)}
 
-    /* 控制面板: 右上角, 展开在入口正下方; 关闭时不可见不占视野 */
+    /* 控制面板: 右上角, 展开在入口正下方; 关闭时不可见不占视野。
+       手机上收紧各分组间距并允许面板更低, 让速度/方向/画质全部在一屏内
+       可见可点, 不依赖内部滚动(滚动会让人误以为下面没有更多设置)。 */
     #ctrl{top:calc(126px + env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));
-      left:auto;bottom:auto;width:min(66vw,220px);max-height:calc(100vh - (140px + env(safe-area-inset-top)) - env(safe-area-inset-bottom));
+      left:auto;bottom:auto;width:min(72vw,240px);max-height:none;
       border-radius:12px;border:1px solid var(--line);padding-bottom:0;z-index:30;
       transform:translateX(calc(100% + 24px));opacity:0;visibility:hidden;pointer-events:none;
       transition:transform .2s ease,opacity .2s ease,visibility .2s}
     #ctrl:not(.collapsed){transform:none;opacity:1;visibility:visible;pointer-events:auto}
-    #ctrl .h{padding:8px 12px;font-size:10px}
-    #ctrl .b{padding:8px 12px}
-    #ctrl .sw{padding:7px 0;font-size:12.5px}
+    #ctrl .h{padding:5px 10px;font-size:10px}
+    #ctrl .b{padding:5px 10px}
+    #ctrl .sw{padding:5px 0;font-size:12.5px}
     #ctrl .sw i{width:30px;height:18px;border-radius:9px}
     #ctrl .sw i::after{width:14px;height:14px}
     #ctrl .sw.on i::after{left:14px}
-    #ctrl button{padding:9px 6px;font-size:12.5px;min-height:38px}
-    #ctrl .btns{gap:6px}
+    #ctrl button{padding:7px 6px;font-size:12.5px;min-height:32px}
+    #ctrl .btns{gap:5px}
+    #ctrl .srow{margin:3px 0}
     /* 手机隐藏快捷键文字, 只留可触摸按钮本身 */
     #ctrl-layers .place-btn kbd{display:none}
 
@@ -347,12 +349,33 @@
     .kbd-hint{display:none}
     .touch-hint{display:block}
     .box{min-width:auto;width:min(80vw,320px)}
-  }
 
-  /* 竖屏: 控制面板限高, 展开时底边停在中心准星上方 */
+    /* 横屏(高 < 480px): 面板改从顶栏下方全高展开, 两列排布全部设置,
+       不滚动、不压底部摇杆/放置按钮 */
+    @media (orientation:landscape) and (max-height:480px){
+      #ctrl{top:calc(46px + env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));
+        bottom:calc(12px + env(safe-area-inset-bottom));width:min(60vw,300px);
+        max-height:none;display:grid;grid-template-columns:1fr 1fr;
+        grid-auto-flow:column;grid-template-rows:auto auto auto auto;align-content:start;
+        column-gap:2px}
+      #ctrl .h{padding:4px 8px}
+      #ctrl .b{padding:4px 8px}
+      #ctrl .sw{padding:4px 0;font-size:12px}
+      #ctrl .srow{margin:2px 0}
+      #ctrl .srow span{font-size:11px}
+      #ctrl button{padding:5px 4px;font-size:12px;min-height:28px}
+      #ctrl-orient .obtns button{min-height:28px;padding:4px 2px}
+      #orient-info{margin-top:4px;font-size:10px}
+      #ctrl .btns{gap:4px}
+      /* 列顺序: 左列=图层+速度, 右列=屏幕方向+画质(按 id 明确指列, 不依赖 DOM 序号) */
+      #ctrl-layers-h,#ctrl-layers,
+      #ctrl > .h:nth-child(3),#ctrl > .b:nth-child(4){grid-column:1;grid-row:auto}
+      #ctrl-orient-h,#ctrl-orient,#ctrl-quality-h,#ctrl-quality{grid-column:2;grid-row:auto}
+    }
+
+  /* 竖屏: 面板不再额外限高(宽屏布局已收紧, 全部设置应一屏可见);
+     只把提示抬到摇杆/放置按钮上方, 不压中心准星 */
   @media (pointer:coarse) and (orientation:portrait) and (max-width:900px){
-    #ctrl{max-height:calc(50vh - 145px)}
-    /* 竖屏底部被摇杆/放置按钮/点位占满, 把提示抬到它们上方, 仍不压中心准星 */
     #spawn-toast{bottom:calc(200px + env(safe-area-inset-bottom))}
   }
 
@@ -2053,16 +2076,36 @@ async function load(idx) {
   el('ld-t').textContent = '读取 ' + M.name;
 
   try {
-    /* 两图的建筑和地形均来自 DFCOL，旧 .bin 不参与场景渲染。 */
+    /* 两图的建筑和地形均来自 DFCOL，旧 .bin 不参与场景渲染。
+       手机首次访问偶发网络失败(R2 冷连接/DNS 慢)，重试即可成功——
+       这里自动重试 2 次(间隔 1.5s)，仍失败才把手动重试入口给用户。 */
     const dfcolUrl = DFCOL_URLS[M.file];
     if (!dfcolUrl) throw new Error('此地图没有可用的 DFCOL 数据');
     el('ld-t').textContent = '读取地图数据 …';
-    const dfcol = await loadDFCOLTerrain(dfcolUrl, (f, msg) => {
-      if (seq !== loadSeq) return;
-      const pc = Math.round(f * 100);
-      el('ld-p').textContent = pc + '% · ' + msg;
-      el('ld-bar').style.width = pc + '%';   // 进度条与文字同步, 下载/解析两段共用
-    }, ctrl.signal);
+    let dfcol = null, lastErr = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        dfcol = await loadDFCOLTerrain(dfcolUrl, (f, msg) => {
+          if (seq !== loadSeq) return;
+          const pc = Math.round(f * 100);
+          const tag = attempt > 1 ? `第 ${attempt} 次尝试 · ` : '';
+          el('ld-p').textContent = tag + pc + '% · ' + msg;
+          el('ld-bar').style.width = pc + '%';   // 进度条与文字同步, 下载/解析两段共用
+        }, ctrl.signal);
+        lastErr = null;
+        break;
+      } catch (e2) {
+        if (seq !== loadSeq) return;             // 已被新加载/返回首页接管
+        if (e2 && e2.name === 'AbortError') throw e2;
+        lastErr = e2;
+        if (attempt < 3) {
+          el('ld-p').textContent = `加载失败，1.5 秒后自动重试（${attempt}/2）…`;
+          await new Promise(r => setTimeout(r, 1500));
+          if (seq !== loadSeq) return;
+        }
+      }
+    }
+    if (lastErr) throw lastErr;
     if (seq !== loadSeq) return;
     data = { dfcol };
     const dfcolOnly = !!(TERRAIN[M.file] && TERRAIN[M.file].dfcolOnly);
