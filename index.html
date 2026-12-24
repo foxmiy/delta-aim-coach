@@ -2804,7 +2804,7 @@ let drag = null, lastX = 0, lastY = 0, pinch = 0;
 const lastMouse = { x: 0, y: 0 };   // PC 路线绘制的鼠标位置
 
 /* 虚拟摇杆:左拇指控制移动(相对相机朝向),右拇指拖动转视角 */
-const stick = { active: false, id: null, x: 0, y: 0 };   // x,y ∈ [-1,1]
+const stick = { active: false, id: null, x: 0, y: 0, boost: false };   // x,y ∈ [-1,1]; boost 为手指超出外圈时的加速
 const vkeys = { up: false, down: false };               // 升降按钮
 
 /* ---------- 虚拟摇杆 ---------- */
@@ -2818,7 +2818,7 @@ const vkeys = { up: false, down: false };               // 升降按钮
     knob.style.transform = `translate(${dx}px,${dy}px)`;
   };
   const reset = () => {
-    stick.active = false; stick.id = null; stick.x = 0; stick.y = 0;
+    stick.active = false; stick.id = null; stick.x = 0; stick.y = 0; stick.boost = false;
     setKnob(0, 0);
   };
 
@@ -2836,12 +2836,18 @@ const vkeys = { up: false, down: false };               // 升降按钮
   const end = e => { if (e.pointerId === stick.id) reset(); };
   el2.addEventListener('pointerup', end);
   el2.addEventListener('pointercancel', end);
+  // 指针捕获在个别内核可能失败: 在 window 兜底, 保证移出摇杆松手或 touchcancel 也会清除加速
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
 
   function move(e) {
     const b = el2.getBoundingClientRect();
     let dx = e.clientX - (b.left + b.width / 2);
     let dy = e.clientY - (b.top + b.height / 2);
     const len = Math.hypot(dx, dy);
+    // 按手指到中心的未截断距离判断: 超出外圈即启用 Shift 加速, 回到圈内自动取消。
+    // 仅缩放位移保持方向不变, 方向控制仍由截断后的 stick.x/y 负责。
+    stick.boost = len > R;
     if (len > R) { dx = dx / len * R; dy = dy / len * R; }
     setKnob(dx, dy);
     stick.x = dx / R;               // 右为正
@@ -3052,7 +3058,8 @@ function applyMove(dt) {
   const mag = Math.hypot(stick.x, stick.y);
   if (stick.active && mag > 0.06) {
     const s0 = state.world.getSize(new THREE.Vector3());
-    const vh = Math.max(s0.x, s0.z, 1) * cam.vh * dt * Math.min(mag, 1);
+    const jb = stick.boost ? cam.boost : 1;   // 手机摇杆推出外圈: 复用 Shift 加速倍率
+    const vh = Math.max(s0.x, s0.z, 1) * cam.vh * dt * Math.min(mag, 1) * jb;
     const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     // 视线前向 = (-sinYaw·cosPitch, sinPitch, -cosYaw·cosPitch); 右向 = (cosYaw,0,-sinYaw)
@@ -3354,7 +3361,7 @@ function disposeViewerScene() {
   ptrs.clear();
   drag = null;
   pinch = 0;
-  stick.active = false; stick.id = null; stick.x = 0; stick.y = 0;
+  stick.active = false; stick.id = null; stick.x = 0; stick.y = 0; stick.boost = false;
   const knob = el('stick-knob');
   if (knob) knob.style.transform = 'translate(0px,0px)';
   vkeys.up = vkeys.down = false;
@@ -4507,7 +4514,8 @@ document.addEventListener('mousemove', e => {
 function flyMove(dt) {
   if (!FLY.on || !state.world) return;
   const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  const speed = FLY.speed * FLY.speedMul * (running ? 4 : 1);
+  const boost = running || stick.boost;   // 手机端: 摇杆手指超出外圈同样加速
+  const speed = FLY.speed * FLY.speedMul * (boost ? 4 : 1);
   const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw);
   // yaw=0 面向 -Z: 前(-sinYaw,0,-cosYaw) 右(cosYaw,0,-sinYaw)
   let dx = 0, dz = 0, dy = 0;
