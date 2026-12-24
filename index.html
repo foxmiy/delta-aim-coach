@@ -336,8 +336,11 @@
     #place-fab .pd{width:8px;height:8px;border-radius:50%;flex:none}
     #place-fab .pd.ally{background:#3fa9ff;box-shadow:0 0 6px #3fa9ff}
     #place-fab .pd.enemy{background:#ff4d5e;box-shadow:0 0 6px #ff4d5e}
-    /* 准星对准单位时出现的「新增路线 / 删除单位」按钮: 同列, 在队友/敌人上方。 */
-    #unit-add-route,#unit-delete{background:rgba(17,21,29,.7);border:1.5px solid rgba(240,181,93,.45)}
+    /* 准星对准单位时出现的「新增路线 / 删除」按钮: **绝对定位叠加**在
+       队友/敌人按钮正上方区域, 不参与 place-fab 布局流 —— 原按钮位置不动。 */
+    #unit-add-route,#unit-delete{position:absolute;right:0;bottom:calc(100% + 8px);
+      background:rgba(17,21,29,.7);border:1.5px solid rgba(240,181,93,.45)}
+    #unit-delete{bottom:calc(100% + 8px + 52px + 8px)}
     #route-fab{display:none;gap:8px;position:absolute;z-index:33;
       right:max(14px,env(safe-area-inset-right));left:auto;
       bottom:calc(14px + env(safe-area-inset-bottom) + 46px + 8px + 46px + 12px + 52px + 8px + 52px + 8px)}
@@ -1016,6 +1019,12 @@ const mirror = new THREE.Group();
 mirror.scale.y = -1;              // 局部 Y = 游戏 Y(水平),取反即为镜像
 root.add(mirror);
 
+/* 世界坐标组: 直挂 scene、无任何变换。单位路线/幽灵的一切几何与计算都用
+   世界坐标挂在这里 —— 全站只维护一个坐标系(世界), 局部转换收口在 setEntities。 */
+const worldGrp = new THREE.Group();
+worldGrp.name = 'world-entities';
+scene.add(worldGrp);
+
 const matWire  = new THREE.MeshBasicMaterial({ color: 0x74b4ee, wireframe: true });
 // flatShading:面法线由着色器求导算出,省掉 normal 属性(建筑几何没算法线)
 const matSolid = new THREE.MeshLambertMaterial({
@@ -1546,7 +1555,7 @@ function buildDirArrowGroup() {
   if (dirArrowGrp) { mirror.remove(dirArrowGrp); dirArrowGrp.traverse(o => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }); }
   dirArrowGrp = new THREE.Group();
   dirArrowGrp.name = 'dir-arrows';
-  mirror.add(dirArrowGrp);
+  worldGrp.add(dirArrowGrp);
 }
 /* 拾取射线: 采样点向下投影到地表。**全部在 mirror 局部坐标空间** ——
    与 setEntities 的单位数据同一空间; 命中点(hit.point)是世界坐标,
@@ -1557,27 +1566,20 @@ groundRay.far = 1e9;
 const _gDown = new THREE.Vector3(0, -1, 0);
 const _gO = new THREE.Vector3();
 const _gHit = new THREE.Vector3();
-function groundHeightAt(lx, lz, hintY) {
+function groundHeightAt(wx, wy, hintZ) {
   if (!state.world) return null;
-  mirror.updateMatrixWorld(true);
-  /* 局部向下方向(0,±1,0)在世界里被 mirror/root 变换, 直接用世界向下射线:
-     先把局部起点变到世界, 打中后把命中点转回局部。 */
-  _gO.set(lx, (hintY != null ? hintY : 0) + 300, lz);
-  _gO.applyMatrix4(mirror.matrixWorld);
-  groundRay.set(_gO, _gDown);
+  /* 纯世界坐标: 输入水平面 (wx,wy) 与提示高度 hintZ(世界 y), 输出命中点世界 y。
+     无任何局部转换 —— 全站只维护世界坐标系。 */
   let hit = null;
-  for (const lift of [0, 2700]) {          // 第一档从 hint+3m 打; 不中再从 hint+30m
-    _gO.set(lx, (hintY != null ? hintY : 0) + 300 + lift, lz).applyMatrix4(mirror.matrixWorld);
+  for (const lift of [300, 3000]) {
+    _gO.set(wx, (hintZ != null ? hintZ : 0) + lift, wy);
     groundRay.set(_gO, _gDown);
     const targets = placeTargets();
     const hits = groundRay.intersectObjects(targets, true);
     hit = hits.find(h => placeEligible(h.object));
     if (hit) break;
   }
-  if (!hit) return null;
-  _gHit.copy(hit.point);
-  mirror.worldToLocal(_gHit);
-  return _gHit.y;
+  return hit ? hit.point.y : null;
 }
 /* 一条折线箭头网格: 顶点列(世界坐标) → 贴地折带 + 每段末端方向箭头。 */
 function makePathArrowMesh(color) {
@@ -1594,41 +1596,34 @@ function makePathArrowMesh(color) {
 }
 /* 折带宽度 cm; 箭头头部尺寸; 行走采样步长; 可跨越的最大台阶高差。 */
 const PATH_W = 20, PATH_HEAD = 80, PATH_STEP = 100, PATH_STEP_UP = 60;
-/* pathPts: [{x,y,z}...] 已贴地世界坐标; 末端追加箭头。返回 position 顶点数组。
-   相邻采样点高差 > PATH_STEP_UP 时插入竖直沿(模拟爬上/跳下障碍物)。 */
+/* pathPts: [{x,y,z}...] 世界贴地采样点(x/z 水平面, y=该点射线实测地表高度)。
+   **每个采样点的 y 都来自各自的射线命中**(buildGroundPath/drawPreview 已逐点
+   groundHeightAt), 不做两端高度线性插值 —— 这是"线悬空"的根因; 相邻点高度
+   由采样密度(1m)自然贴合台阶/坡面。折带加两侧竖直窄边, 掠射视角不变细。 */
 function buildPathVertices(pathPts) {
   const verts = [];
   if (!pathPts || pathPts.length < 2) return verts;
+  const LIFT = 4;                     // 贴面抬高, 防 z-fight
   const push = (a, b) => {
-    /* a→b 一段: 沿方向生成四边形折带(左/右两点), 高度抬 6cm 防 z-fight。 */
+    /* 水平面 = 世界 x/z; 高度 = 世界 y。 */
     const dx = b.x - a.x, dz = b.z - a.z;
     const len = Math.hypot(dx, dz);
     if (len < 1e-3) return;
     const nx = -dz / len * PATH_W, nz = dx / len * PATH_W;
-    const yA = a.y + 6, yB = b.y + 6;
+    const yA = a.y + LIFT, yB = b.y + LIFT;
+    // 水平面带
     verts.push(a.x - nx, yA, a.z - nz, a.x + nx, yA, a.z + nz, b.x + nx, yB, b.z + nz);
     verts.push(a.x - nx, yA, a.z - nz, b.x + nx, yB, b.z + nz, b.x - nx, yB, b.z - nz);
+    // 两侧竖直窄边(高 PATH_W): 掠射视角下折带变薄时仍有可见厚度
+    verts.push(a.x - nx, yA, a.z - nz, b.x - nx, yB, b.z - nz, b.x - nx, yB - PATH_W, b.z - nz);
+    verts.push(a.x - nx, yA, a.z - nz, b.x - nx, yB - PATH_W, b.z - nz, a.x - nx, yA - PATH_W, a.z - nz);
+    verts.push(a.x + nx, yA, a.z + nz, b.x + nx, yB, b.z + nz, b.x + nx, yB - PATH_W, b.z + nz);
+    verts.push(a.x + nx, yA, a.z + nz, b.x + nx, yB - PATH_W, b.z + nz, a.x + nx, yA - PATH_W, a.z + nz);
   };
   for (let i = 0; i < pathPts.length - 1; i++) {
-    const a = pathPts[i], b = pathPts[i + 1];
-    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
-    const steps = Math.max(1, Math.round(segLen / PATH_STEP));
-    let prev = a;
-    for (let s = 1; s <= steps; s++) {
-      const t = s / steps;
-      const p = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y + (b.y - a.y) * t };
-      if (Math.abs(p.y - prev.y) > PATH_STEP_UP) {
-        /* 翻越: 先在 prev 的水平位置竖直升/降到新高度, 再水平走向落点。 */
-        const cliff = { x: prev.x, y: p.y, z: prev.z };
-        push(prev, cliff);   // 竖直沿
-        push(cliff, p);      // 新高度水平
-      } else {
-        push(prev, p);
-      }
-      prev = p;
-    }
+    push(pathPts[i], pathPts[i + 1]);
   }
-  /* 末端方向箭头(实体三角), 朝最后一段方向。 */
+  /* 末端方向箭头(实体三角), 朝最后一段方向, 同样贴该点表面高度。 */
   const n = pathPts.length;
   const a = pathPts[n - 2], b = pathPts[n - 1];
   const dx = b.x - a.x, dz = b.z - a.z;
@@ -1636,28 +1631,38 @@ function buildPathVertices(pathPts) {
   if (len > 1e-3) {
     const ux = dx / len, uz = dz / len;
     const nx = -uz * PATH_W, nz = ux * PATH_W;
-    const tip = { x: b.x + ux * PATH_HEAD, z: b.z + uz * PATH_HEAD, y: b.y + 6 };
-    const baseL = { x: b.x - ux * PATH_HEAD * 0.6 + nx, z: b.z - uz * PATH_HEAD * 0.6 + nz, y: b.y + 6 };
-    const baseR = { x: b.x - ux * PATH_HEAD * 0.6 - nx, z: b.z - uz * PATH_HEAD * 0.6 - nz, y: b.y + 6 };
-    verts.push(tip.x, tip.y, tip.z, baseL.x, baseL.y, baseL.z, baseR.x, baseR.y, baseR.z);
+    const y = b.y + 4;
+    const tip = { x: b.x + ux * PATH_HEAD, z: b.z + uz * PATH_HEAD };
+    const baseL = { x: b.x - ux * PATH_HEAD * 0.6 + nx, z: b.z - uz * PATH_HEAD * 0.6 + nz };
+    const baseR = { x: b.x - ux * PATH_HEAD * 0.6 - nx, z: b.z - uz * PATH_HEAD * 0.6 - nz };
+    verts.push(tip.x, y, tip.z, baseL.x, y, baseL.z, baseR.x, y, baseR.z);
   }
   return verts;
 }
-/* 把 placedUnits[i].routes(局部顶点列的数组, 每条路线 [{x,z}...]) 转成贴地世界采样点,
-   合并所有路线为一个 pts 列表(路线之间用跳变分隔, 折带绘制自动断开—— 高差>2m 的
-   相邻点视为"翻越", 保留竖直连接以体现爬上/跳下)。 */
+/* 把 placedUnits[i].routes(世界水平面顶点列, 每条路线 [{x,z}...] x/z 为世界水平面)
+   转成贴地采样点 pts [{x,y,z}](y=地表高度, 世界), 合并所有路线。
+   **顶点之间按 ~1m 步长细分并逐点射线贴表面**(hint=上一采样点高度):
+   直线中间穿墙/穿坡时, 采样点各自贴到实际表面, 线不会悬空。 */
 function buildGroundPath(u) {
   if (!u.routes || !u.routes.length) return null;
   const pts = [];
-  let lastY = u.y;
+  let hint = u.wy;   // 世界高度
   for (const route of u.routes) {
     if (!route || route.length < 1) continue;
     for (let i = 0; i < route.length; i++) {
       const p = route[i];
-      const y = groundHeightAt(p.x, p.z, i === 0 ? lastY : pts[pts.length - 1]?.y);
-      if (y == null) break;
-      pts.push({ x: p.x, y, z: p.z });
-      lastY = y;
+      const from = pts.length ? pts[pts.length - 1] : { x: u.wx, y: u.wy, z: u.wz };
+      const segLen = Math.hypot(p.x - from.x, p.z - from.z);
+      const steps = Math.max(1, Math.round(segLen / PATH_STEP));
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        const x = from.x + (p.x - from.x) * t;
+        const z = from.z + (p.z - from.z) * t;
+        const y = groundHeightAt(x, z, hint);
+        if (y == null) continue;
+        pts.push({ x, y, z });
+        hint = y;
+      }
     }
   }
   return pts.length >= 2 ? pts : null;
@@ -1942,6 +1947,7 @@ unitRay.layers.enable(1);
 const unitNdc = new THREE.Vector2();
 const pathDraw = {
   mode: null,        // 'pc' | 'mobile' | null
+  mobileTimer: 0,    // 手机绘制的幽灵跟随定时器
   kind: null,        // 'ally' | 'enemy'
   unitIdx: -1,       // 被绘制的单位
   keyHeld: false,    // PC: Q/E 是否仍按住
@@ -1987,11 +1993,7 @@ function surfacePointAt(clientX, clientY) {
   if (!targets.length) return null;
   const hits = unitRay.intersectObjects(targets, true);
   const hit = hits.find(h => placeEligible(h.object));
-  if (!hit) return null;
-  /* 世界命中点 → mirror 局部空间(与单位数据/幽灵同空间)。 */
-  const p = hit.point.clone();
-  mirror.worldToLocal(p);
-  return p;
+  return hit ? hit.point.clone() : null;   // 世界坐标
 }
 /* 幽灵单位: 半透明胶囊 + 跟随色。复用单位几何, opacity 0.45。 */
 function ensureGhostMesh(kind) {
@@ -2001,20 +2003,21 @@ function ensureGhostMesh(kind) {
   }
   if (!ghostMesh) {
     const geo = new THREE.CapsuleGeometry(UNIT_RADIUS, UNIT_HALF * 2 - UNIT_RADIUS * 2, 4, 8).rotateX(Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false });
+    /* side: DoubleSide —— mirror 负缩放翻转绕序, 射线拾取幽灵必需(同单位实例)。 */
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
     ghostMesh = new THREE.Mesh(geo, mat);
     ghostMesh.userData.kind = kind;
     ghostMesh.renderOrder = 80;
-    entGrp.add(ghostMesh);
+    worldGrp.add(ghostMesh);
   }
   return ghostMesh;
 }
-function setGhost(kind, lx, ly, lz) {
+function setGhost(kind, wx, wy, wz) {
   const m = ensureGhostMesh(kind);
-  /* 与单位实例同一空间: ghostMesh 挂 entGrp(mirror 内), 传局部坐标。 */
-  m.position.set(lx, ly + UNIT_HALF, lz);
+  /* 世界坐标; 世界 y + 半高 = 胶囊中心站立高度。 */
+  m.position.set(wx, wy + UNIT_HALF, wz);
   m.visible = true;
-  ghostUnit = { kind, x: lx, y: ly, z: lz };
+  ghostUnit = { kind, x: wx, y: wy, z: wz };
 }
 function clearGhost() {
   if (ghostMesh) { ghostMesh.visible = false; }
@@ -2023,18 +2026,22 @@ function clearGhost() {
 function clearPreview() {
   if (previewMesh) { previewMesh.visible = false; }
 }
-function drawPreview(fromWorld, toWorld, kind) {
+function drawPreview(fromPt, toPt, kind) {
   if (!previewMesh) { previewMesh = makePathArrowMesh(kind === 'ally' ? 0x3fa9ff : 0xff4d5e); dirArrowGrp.add(previewMesh); }
-  /* 预览段: 起点实单位路线末端(或单位脚下), 终点幽灵脚下; 采样贴地。 */
+  /* 预览段: 起点单位路线末端, 终点幽灵脚下; 世界坐标。
+     **逐采样点射线贴表面**(hint=上一采样点世界高度), 台阶/坡面处 y 随表面折弯,
+     绝不两端插值 —— 插值是"线悬空"的根因。 */
   const pts = [];
-  const steps = Math.max(2, Math.round(Math.hypot(toWorld.x - fromWorld.x, toWorld.z - fromWorld.z) / PATH_STEP));
+  const steps = Math.max(2, Math.round(Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z) / PATH_STEP));
+  let hint = fromPt.y;
   for (let s = 0; s <= steps; s++) {
     const t = s / steps;
-    const x = fromWorld.x + (toWorld.x - fromWorld.x) * t;
-    const z = fromWorld.z + (toWorld.z - fromWorld.z) * t;
-    const y = groundHeightAt(x, z, fromWorld.y);
+    const x = fromPt.x + (toPt.x - fromPt.x) * t;
+    const z = fromPt.z + (toPt.z - fromPt.z) * t;
+    const y = groundHeightAt(x, z, hint);
     if (y == null) break;
     pts.push({ x, y, z });
+    hint = y;                       // 下一采样从当前表面高度附近向下找, 翻墙/爬梯自然衔接
   }
   if (pts.length < 2) { previewMesh.visible = false; return; }
   const verts = buildPathVertices(pts);
@@ -2046,15 +2053,15 @@ function drawPreview(fromWorld, toWorld, kind) {
   arr.needsUpdate = true;
   previewMesh.visible = true;
 }
-/* 单位路线的当前末端(局部->世界): 无路线=单位脚下; 有路线=最后一个顶点。 */
+/* 单位路线的当前末端(局部): 无路线=单位脚下; 有路线=最后一个顶点的贴地点。 */
 function unitPathEnd(u) {
   const cur = u.routes && u.routes[u.routes.length - 1];
   if (cur && cur.length) {
     const last = cur[cur.length - 1];
-    const y = groundHeightAt(last.x, last.z, u.y);
-    return { x: last.x, y: y != null ? y : u.y, z: last.z };
+    const y = groundHeightAt(last.x, last.z, u.wy);
+    return { x: last.x, y: y != null ? y : u.wy, z: last.z };
   }
-  return { x: u.x, y: u.y, z: u.z };
+  return { x: u.wx, y: u.wy, z: u.wz };
 }
 /* PC: 长按 Q/E 入口。keydown 时启动定时器, 450ms 后进入绘制。 */
 function armPathDraw(kind) {
@@ -2089,7 +2096,7 @@ function commitPathSegment() {
   const u = placedUnits[pathDraw.unitIdx];
   if (u) {
     if (!u.routes) u.routes = [];
-    if (!u.routes.length) u.routes.push([{ x: u.x, z: u.z }]);
+    if (!u.routes.length) u.routes.push([{ x: u.wx, z: u.wz }]);
     u.routes[u.routes.length - 1].push({ x: ghostUnit.x, z: ghostUnit.z });
     syncDirArrows();
     showPointToast('本段已落定；继续长按同键延伸，单按删除上一段，Esc 整条取消');
@@ -2119,6 +2126,7 @@ function retractPathSegment(kind) {
 }
 function endPathDraw() {
   if (pathDraw.timer) { clearTimeout(pathDraw.timer); pathDraw.timer = 0; }
+  if (pathDraw.mobileTimer) { clearInterval(pathDraw.mobileTimer); pathDraw.mobileTimer = 0; }
   pathDraw.mode = null;
   pathDraw.kind = null;
   pathDraw.unitIdx = -1;
@@ -2162,6 +2170,13 @@ function beginMobilePathDraw(kind) {
   const end = unitPathEnd(u);
   setGhost(kind, end.x, end.y, end.z);
   updatePathPreview(innerWidth / 2, innerHeight / 2);
+  /* 手机绘制期间幽灵跟随准星: 转视角/摇杆移动改变屏幕中心指向后,
+     周期把幽灵刷新到新的中心命中点(300ms 轮询, 与按钮显隐同一节奏)。 */
+  if (pathDraw.mobileTimer) clearInterval(pathDraw.mobileTimer);
+  pathDraw.mobileTimer = setInterval(() => {
+    if (pathDraw.mode === 'mobile') updatePathPreview(innerWidth / 2, innerHeight / 2);
+    else clearInterval(pathDraw.mobileTimer);
+  }, 300);
   setRouteUI(true, kind);
   showPointToast('移动准星到路线终点，点「完成」落定；「取消」放弃');
 }
@@ -2170,7 +2185,7 @@ function commitMobilePath() {
   const u = placedUnits[pathDraw.unitIdx];
   if (u && ghostUnit) {
     if (!u.routes) u.routes = [];
-    if (!u.routes.length) u.routes.push([{ x: u.x, z: u.z }]);
+    if (!u.routes.length) u.routes.push([{ x: u.wx, z: u.wz }]);
     u.routes[u.routes.length - 1].push({ x: ghostUnit.x, z: ghostUnit.z });
     syncDirArrows();
   }
@@ -2706,7 +2721,7 @@ function disposeViewerScene() {
     entGrp = null;
   }
   if (dirArrowGrp) {
-    mirror.remove(dirArrowGrp);
+    worldGrp.remove(dirArrowGrp);
     dirArrowGrp.traverse(o => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); });
     dirArrowGrp = null;
   }
@@ -3479,15 +3494,17 @@ const _unitPickTargets = () => {
 function unitPickAtCenter() {
   const idx = unitIndexAt(innerWidth / 2, innerHeight / 2);
   if (idx >= 0) return { kind: placedUnits[idx].kind, idx, ghost: false };
-  /* 幽灵: 直接复用 surfacePointAt 会打场景; 这里单独射线测幽灵 mesh。 */
+  /* 幽灵: 单独射线测幽灵 mesh。ghostMesh 是普通 Mesh, boundingSphere 缓存
+     在 position 变化后失效, 拾取前重算。 */
   if (ghostMesh && ghostMesh.visible) {
     const r = canvas.getBoundingClientRect();
     unitNdc.x = ((innerWidth / 2 - r.left) / r.width) * 2 - 1;
     unitNdc.y = -((innerHeight / 2 - r.top) / r.height) * 2 + 1;
     camera.updateMatrixWorld(true);
+    ghostMesh.updateMatrixWorld(true);
     unitRay.setFromCamera(unitNdc, camera);
-    for (const im of _unitPickTargets()) if (!im.isInstancedMesh) im.computeBoundingSphere();
-    const hit = unitRay.intersectObjects([ghostMesh], false)[0];
+    ghostMesh.computeBoundingSphere();
+    const hit = unitRay.intersectObject(ghostMesh, false)[0];
     if (hit) return { kind: ghostMesh.userData.kind, idx: -1, ghost: true };
   }
   return null;
