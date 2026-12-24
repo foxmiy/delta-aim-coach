@@ -336,6 +336,16 @@
     #place-fab .pd{width:8px;height:8px;border-radius:50%;flex:none}
     #place-fab .pd.ally{background:#3fa9ff;box-shadow:0 0 6px #3fa9ff}
     #place-fab .pd.enemy{background:#ff4d5e;box-shadow:0 0 6px #ff4d5e}
+    /* 准星对准单位时出现的「新增路线 / 删除单位」按钮: 同列, 在队友/敌人上方。 */
+    #unit-add-route,#unit-delete{background:rgba(17,21,29,.7);border:1.5px solid rgba(240,181,93,.45)}
+    #route-fab{display:none;gap:8px;position:absolute;z-index:33;
+      right:max(14px,env(safe-area-inset-right));left:auto;
+      bottom:calc(14px + env(safe-area-inset-bottom) + 46px + 8px + 46px + 12px + 52px + 8px + 52px + 8px)}
+    #route-fab button{display:flex;align-items:center;justify-content:center;gap:4px;
+      height:52px;padding:0 14px;border-radius:26px;font-size:12px;line-height:1;
+      background:rgba(17,21,29,.78);border:1.5px solid rgba(126,224,192,.5);
+      color:#dfe9f6;backdrop-filter:blur(6px);touch-action:manipulation}
+    #route-fab #route-cancel{border-color:rgba(255,77,94,.5)}
 
     #spawn-btn{display:flex}
     /* 浮层抬到「点位」按钮上方, 避免遮住底部的按钮; 宽度按内容自适应,
@@ -620,6 +630,12 @@
 <div id="place-fab">
   <button id="place-ally-fab" type="button" title="沿屏幕中心准星射线放置蓝色队友（触屏按钮，无命中不放置）"><span class="pd ally"></span>队友</button>
   <button id="place-enemy-fab" type="button" title="沿屏幕中心准星射线放置红色敌人（触屏按钮，无命中不放置）"><span class="pd enemy"></span>敌人</button>
+  <button id="unit-add-route" type="button" title="为准星对准的单位新增一条行动路线（移动准星到终点后点完成）" style="display:none">➕路线</button>
+  <button id="unit-delete" type="button" title="删除准星对准的单位（含其全部路线）" style="display:none">🗑删除</button>
+</div>
+<div id="route-fab" style="display:none">
+  <button id="route-done" type="button" title="把当前准星位置落定为路线终点">✔ 完成</button>
+  <button id="route-cancel" type="button" title="放弃本次路线绘制">✕ 取消</button>
 </div>
 <div id="mark-panel">
   <div class="mp-h">坐标标记（定位辅助，不改场景）</div>
@@ -1512,51 +1528,146 @@ const UNIT_RADIUS = 25;
 const UNIT_HALF = 90;
 /* 由「队友 / 敌人」按钮放置的标记: 复用 entGrp 的实例化网格, 存本图局部坐标
    (mirror 内坐标, 与 setEntities 的输入一致), 切图重建实体时清空。
-   u.dir 为预计行动方向(局部空间弧度, 0=局部 +X 即世界东; 由长按拖拽设置), null=未设置。 */
+   u.routes = [[{x,z}...],...] 行动路线数组(一个单位可多条); 每条路线是折线顶点列
+   (局部坐标, 世界 XZ 语义)。绘制中路线为 routes 最后一条。
+   PC 长按 QE 绘制时每段松手追加一个顶点, 幽灵单位停在最新顶点。 */
 const placedUnits = [];
 
-/* ── 单位行动方向箭头 ──────────────────────────────────────────
-   每个单位一条贴地箭头(shaft+cone 合并网格), 颜色跟单位; 长按单位拖动时
-   实时更新角度, 松手落定。数据挂 placedUnits[i].dir(弧度), 切图清空。 */
+/* ── 单位行动路线箭头(模拟行走: 贴地/翻越/爬楼梯) ──────────────
+   每个单位一条或多条沿地表的折线箭头: 相邻顶点之间按 ~1m 步长采样,
+   每个采样点用拾取射线贴到地表(建筑/DFCOL 地形)。高差处理模拟步行:
+   - 高差 ≤ 60cm: 直接过渡(台阶/缓坡, 箭头随表面折弯);
+   - 高差 > 60cm: 视为"翻越障碍", 在高差处插入竖直上升沿(沿墙/台阶立面
+     爬升), 落点处再插入竖直下降沿, 箭头呈现"爬上平台→走平台→下平台"。
+   PC 长按 QE 实时预览, 松手落定; 手机用完成/取消按钮。 */
 let dirArrowGrp = null;
 const _dirMeshes = new Map();   // placedUnits 索引 -> Mesh
 function buildDirArrowGroup() {
-  if (dirArrowGrp) { mirror.remove(dirArrowGrp); dirArrowGrp.traverse(o => o.geometry && o.geometry.dispose()); }
+  if (dirArrowGrp) { mirror.remove(dirArrowGrp); dirArrowGrp.traverse(o => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }); }
   dirArrowGrp = new THREE.Group();
   dirArrowGrp.name = 'dir-arrows';
-  dirArrowGrp.renderOrder = 90;
   mirror.add(dirArrowGrp);
 }
-/* 箭头几何: 长度 LEN(cm) 的杆 + 锥头, 沿局部 +X 指向, 贴地面(XZ 平面)。 */
-function makeDirArrowGeometry(color) {
-  const LEN = 320, HEAD = 90, W = 22;
-  const shape = new THREE.Shape();
-  shape.moveTo(0, -W); shape.lineTo(LEN - HEAD, -W); shape.lineTo(LEN - HEAD, -HEAD * 0.8);
-  shape.lineTo(LEN, 0); shape.lineTo(LEN - HEAD, HEAD * 0.8); shape.lineTo(LEN - HEAD, W);
-  shape.lineTo(0, W); shape.closePath();
-  const geo = new THREE.ShapeGeometry(shape);
-  geo.rotateX(-Math.PI / 2);   // 立起来: XZ 平面贴地, +X 指向
-  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+/* 拾取射线: 采样点向下投影到地表。复用单位拾取的 raycaster。 */
+const groundRay = new THREE.Raycaster();
+groundRay.layers.enable(1);
+groundRay.far = 1e9;
+const _gDown = new THREE.Vector3(0, -1, 0);
+function groundHeightAt(wx, wz, hintY) {
+  if (!state.world) return null;
+  /* 从命中提示高度上方 3m 向下打; 打不中再抬高 30m 重试一次(跨屋顶边界)。 */
+  for (const lift of [300, 3000]) {
+    const originY = (hintY != null ? hintY : 0) + lift;
+    groundRay.set(new THREE.Vector3(wx, originY, wz), _gDown);
+    const targets = placeTargets();
+    const hits = groundRay.intersectObjects(targets, true);
+    const hit = hits.find(h => placeEligible(h.object));
+    if (hit) return hit.point.y;
+  }
+  return null;
+}
+/* 一条折线箭头网格: 顶点列(世界坐标) → 贴地折带 + 每段末端方向箭头。 */
+function makePathArrowMesh(color) {
+  const mat = new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 0.9, depthWrite: false,
+    side: THREE.DoubleSide,   // mirror 负缩放翻转绕序, 单面会被 raycast/渲染丢弃
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = 90;
   mesh.frustumCulled = false;
   return mesh;
 }
+/* 折带宽度 cm; 箭头头部尺寸; 行走采样步长; 可跨越的最大台阶高差。 */
+const PATH_W = 20, PATH_HEAD = 80, PATH_STEP = 100, PATH_STEP_UP = 60;
+/* pathPts: [{x,y,z}...] 已贴地世界坐标; 末端追加箭头。返回 position 顶点数组。
+   相邻采样点高差 > PATH_STEP_UP 时插入竖直沿(模拟爬上/跳下障碍物)。 */
+function buildPathVertices(pathPts) {
+  const verts = [];
+  if (!pathPts || pathPts.length < 2) return verts;
+  const push = (a, b) => {
+    /* a→b 一段: 沿方向生成四边形折带(左/右两点), 高度抬 6cm 防 z-fight。 */
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-3) return;
+    const nx = -dz / len * PATH_W, nz = dx / len * PATH_W;
+    const yA = a.y + 6, yB = b.y + 6;
+    verts.push(a.x - nx, yA, a.z - nz, a.x + nx, yA, a.z + nz, b.x + nx, yB, b.z + nz);
+    verts.push(a.x - nx, yA, a.z - nz, b.x + nx, yB, b.z + nz, b.x - nx, yB, b.z - nz);
+  };
+  for (let i = 0; i < pathPts.length - 1; i++) {
+    const a = pathPts[i], b = pathPts[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+    const steps = Math.max(1, Math.round(segLen / PATH_STEP));
+    let prev = a;
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const p = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y + (b.y - a.y) * t };
+      if (Math.abs(p.y - prev.y) > PATH_STEP_UP) {
+        /* 翻越: 先在 prev 的水平位置竖直升/降到新高度, 再水平走向落点。 */
+        const cliff = { x: prev.x, y: p.y, z: prev.z };
+        push(prev, cliff);   // 竖直沿
+        push(cliff, p);      // 新高度水平
+      } else {
+        push(prev, p);
+      }
+      prev = p;
+    }
+  }
+  /* 末端方向箭头(实体三角), 朝最后一段方向。 */
+  const n = pathPts.length;
+  const a = pathPts[n - 2], b = pathPts[n - 1];
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const len = Math.hypot(dx, dz);
+  if (len > 1e-3) {
+    const ux = dx / len, uz = dz / len;
+    const nx = -uz * PATH_W, nz = ux * PATH_W;
+    const tip = { x: b.x + ux * PATH_HEAD, z: b.z + uz * PATH_HEAD, y: b.y + 6 };
+    const baseL = { x: b.x - ux * PATH_HEAD * 0.6 + nx, z: b.z - uz * PATH_HEAD * 0.6 + nz, y: b.y + 6 };
+    const baseR = { x: b.x - ux * PATH_HEAD * 0.6 - nx, z: b.z - uz * PATH_HEAD * 0.6 - nz, y: b.y + 6 };
+    verts.push(tip.x, tip.y, tip.z, baseL.x, baseL.y, baseL.z, baseR.x, baseR.y, baseR.z);
+  }
+  return verts;
+}
+/* 把 placedUnits[i].routes(局部顶点列的数组, 每条路线 [{x,z}...]) 转成贴地世界采样点,
+   合并所有路线为一个 pts 列表(路线之间用跳变分隔, 折带绘制自动断开—— 高差>2m 的
+   相邻点视为"翻越", 保留竖直连接以体现爬上/跳下)。 */
+function buildGroundPath(u) {
+  if (!u.routes || !u.routes.length) return null;
+  const pts = [];
+  let lastY = u.y;
+  for (const route of u.routes) {
+    if (!route || route.length < 1) continue;
+    for (let i = 0; i < route.length; i++) {
+      const p = route[i];
+      const y = groundHeightAt(p.x, p.z, i === 0 ? lastY : pts[pts.length - 1]?.y);
+      if (y == null) break;
+      pts.push({ x: p.x, y, z: p.z });
+      lastY = y;
+    }
+  }
+  return pts.length >= 2 ? pts : null;
+}
 function syncDirArrows() {
   if (!dirArrowGrp || !entGrp) return;
   const seen = new Set();
   placedUnits.forEach((u, i) => {
-    if (u.dir == null) return;
+    const pts = buildGroundPath(u);
+    if (!pts) return;
     seen.add(i);
     let m = _dirMeshes.get(i);
-    if (!m) {
-      m = makeDirArrowGeometry(u.kind === 'ally' ? 0x3fa9ff : 0xff4d5e);
-      _dirMeshes.set(i, m);
-      dirArrowGrp.add(m);
+    if (!m) { m = makePathArrowMesh(u.kind === 'ally' ? 0x3fa9ff : 0xff4d5e); _dirMeshes.set(i, m); dirArrowGrp.add(m); }
+    const verts = buildPathVertices(pts);
+    const attr = m.geometry.getAttribute('position');
+    if (attr.count < verts.length / 3) {
+      m.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts.length), 3));
     }
-    /* 单位数据是 mirror 局部坐标(脚底 y); 箭头贴单位脚底平面, 绕 Y 旋转指向。 */
-    m.position.set(u.x, u.y + 6, u.z);
-    m.rotation.y = -u.dir;   // 局部 +X 转 dir: 绕 Y 反转(世界朝向约定)
+    const arr = m.geometry.getAttribute('position');
+    arr.array.set(verts);          // Float32Array.set
+    m.geometry.setDrawRange(0, verts.length / 3);
+    /* BufferAttribute 已按最大容量建, 更新范围即可。 */
+    arr.needsUpdate = true;
     m.visible = true;
   });
   for (const [i, m] of _dirMeshes) {
@@ -1805,15 +1916,28 @@ function startTest(on) {
   else setEntities([]);
 }
 
-/* ── 长按单位拖出行动方向箭头 ──────────────────────────────────
-   指针按在已放单位上超过 450ms(移动 <12px)进入转向模式: 拖动时从单位
-   位置拉出箭头实时指向, 抬手落定。拖动期间视角不转; 方向存 u.dir(弧度,
-   世界坐标 XZ 平面, atan2), 箭头由 syncDirArrows 绘制。 */
+/* ── 单位行动路线绘制 ──────────────────────────────────────────
+   PC: 长按 Q/E(450ms) 进入绘制 → 鼠标移动, 幽灵单位(半透明)贴着鼠标所指
+   地表移动, 实际单位与幽灵之间画贴地折线箭头; 松开 Q/E 本段落定, 幽灵保留,
+   可继续长按 QE 续画(多段折线); 幽灵存在时单按 Q/E = 删除幽灵退一段;
+   Esc = 整条取消(幽灵与预览段都不留)。
+   手机: 准星对准单位后, 队友/敌人按钮显示为「删除队友/删除敌人」,
+   同时出现「新增路线」; 点它进入绘制, 准星指到目的地后点「完成」落定,
+   「取消」放弃。 */
 const unitRay = new THREE.Raycaster();
 unitRay.layers.enable(1);
 const unitNdc = new THREE.Vector2();
-const unitDir = { active: false, pointerId: null, unitIdx: -1, timer: 0, sx: 0, sy: 0 };
-const _unitWorld = new THREE.Vector3();
+const pathDraw = {
+  mode: null,        // 'pc' | 'mobile' | null
+  kind: null,        // 'ally' | 'enemy'
+  unitIdx: -1,       // 被绘制的单位
+  keyHeld: false,    // PC: Q/E 是否仍按住
+  timer: 0,          // 长按定时器
+  pointerId: null,   // 手机绘制时按下的指针(无实际用途, 保留对称)
+};
+let ghostUnit = null;   // {kind, x, y, z} 半透明幽灵(局部坐标), 存在=有可续绘路线
+let ghostMesh = null;   // 幽灵胶囊 Mesh(挂在 entGrp)
+let previewMesh = null; // 绘制中的预览箭头(挂在 dirArrowGrp)
 
 function unitIndexAt(clientX, clientY) {
   if (!entGrp || !placedUnits.length) return -1;
@@ -1838,65 +1962,211 @@ function unitIndexAt(clientX, clientY) {
   const idx = arr[hit.instanceId] ? arr[hit.instanceId].i : -1;
   return idx;
 }
-function armUnitDirLongPress(e) {
-  if (unitDir.active) return;
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  const idx = unitIndexAt(e.clientX, e.clientY);
-  if (idx < 0) return;
-  unitDir.pointerId = e.pointerId;
-  unitDir.unitIdx = idx;
-  unitDir.sx = e.clientX; unitDir.sy = e.clientY;
-  unitDir.timer = setTimeout(() => {
-    unitDir.timer = 0;
-    if (!ptrs.has(unitDir.pointerId)) return;   // 已抬起
-    const p = ptrs.get(unitDir.pointerId);
-    if (p && Math.hypot(p.x - unitDir.sx, p.y - unitDir.sy) > 12) { unitDir.pointerId = null; return; }
-    /* 进入转向模式: 箭头初始指向当前位置与相机视线的水平投影。 */
-    unitDir.active = true;
-    drag = null;                                 // 停掉视角拖动
-    const u = placedUnits[unitDir.unitIdx];
-    if (u) {
-      if (u.dir == null) {
-        camera.getWorldDirection(_pf);
-        u.dir = Math.atan2(_pf.z, _pf.x);
-      }
-      updateUnitDirFromPointer(p ? p.x : unitDir.sx, p ? p.y : unitDir.sy);
-      showPointToast('拖动设置行动方向，松手完成');
-    }
-  }, 450);
-}
-function cancelUnitDirLongPress(pointerId) {
-  if (unitDir.timer && pointerId === unitDir.pointerId && !unitDir.active) {
-    clearTimeout(unitDir.timer); unitDir.timer = 0; unitDir.pointerId = null;
-  }
-}
-/* 屏幕点 -> 过该点与相机的射线 -> 与单位脚底水平面(y = u.y)求交 -> 方向角。 */
-function updateUnitDirFromPointer(clientX, clientY) {
-  const u = placedUnits[unitDir.unitIdx];
-  if (!u) return;
+/* 屏幕点射线命中地表 -> 世界点(供幽灵/路线终点使用)。 */
+function surfacePointAt(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
-  if (!r.width || !r.height) return;
+  if (!r.width || !r.height) return null;
   unitNdc.x = ((clientX - r.left) / r.width) * 2 - 1;
   unitNdc.y = -((clientY - r.top) / r.height) * 2 + 1;
   camera.updateMatrixWorld(true);
   unitRay.setFromCamera(unitNdc, camera);
-  const oy = u.y;   // 单位脚底世界高度(局部即世界, mirror 无变换)
-  const o = unitRay.ray.origin.y - oy;
-  const d = unitRay.ray.direction.y;
-  if (Math.abs(d) < 1e-9) return;
-  const t = -o / d;
-  if (t <= 0) return;
-  const hx = unitRay.ray.origin.x + unitRay.ray.direction.x * t - u.x;
-  const hz = unitRay.ray.origin.z + unitRay.ray.direction.z * t - u.z;
-  if (Math.hypot(hx, hz) < 40) return;   // 指在单位脚下: 保持原方向
-  u.dir = Math.atan2(hz, hx);
-  syncDirArrows();
+  const targets = placeTargets();
+  if (!targets.length) return null;
+  const hits = unitRay.intersectObjects(targets, true);
+  const hit = hits.find(h => placeEligible(h.object));
+  return hit ? hit.point : null;
 }
-function finishUnitDir() {
-  unitDir.active = false;
-  unitDir.pointerId = null;
-  unitDir.unitIdx = -1;
+/* 幽灵单位: 半透明胶囊 + 跟随色。复用单位几何, opacity 0.45。 */
+function ensureGhostMesh(kind) {
+  const color = kind === 'ally' ? 0x3fa9ff : 0xff4d5e;
+  if (ghostMesh && ghostMesh.userData.kind !== kind) {
+    entGrp.remove(ghostMesh); ghostMesh.geometry.dispose(); ghostMesh.material.dispose(); ghostMesh = null;
+  }
+  if (!ghostMesh) {
+    const geo = new THREE.CapsuleGeometry(UNIT_RADIUS, UNIT_HALF * 2 - UNIT_RADIUS * 2, 4, 8).rotateX(Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false });
+    ghostMesh = new THREE.Mesh(geo, mat);
+    ghostMesh.userData.kind = kind;
+    ghostMesh.renderOrder = 80;
+    entGrp.add(ghostMesh);
+  }
+  return ghostMesh;
+}
+function setGhost(kind, wx, wy, wz) {
+  const m = ensureGhostMesh(kind);
+  /* 实例位置语义: 局部 y = 脚底(setEntities 中 +UNIT_HALF 站立), 这里直接放世界点。 */
+  m.position.set(wx, wy + UNIT_HALF, wz);
+  m.visible = true;
+  ghostUnit = { kind, x: wx, y: wy, z: wz };
+}
+function clearGhost() {
+  if (ghostMesh) { ghostMesh.visible = false; }
+  ghostUnit = null;
+}
+function clearPreview() {
+  if (previewMesh) { previewMesh.visible = false; }
+}
+function drawPreview(fromWorld, toWorld, kind) {
+  if (!previewMesh) { previewMesh = makePathArrowMesh(kind === 'ally' ? 0x3fa9ff : 0xff4d5e); dirArrowGrp.add(previewMesh); }
+  /* 预览段: 起点实单位路线末端(或单位脚下), 终点幽灵脚下; 采样贴地。 */
+  const pts = [];
+  const steps = Math.max(2, Math.round(Math.hypot(toWorld.x - fromWorld.x, toWorld.z - fromWorld.z) / PATH_STEP));
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const x = fromWorld.x + (toWorld.x - fromWorld.x) * t;
+    const z = fromWorld.z + (toWorld.z - fromWorld.z) * t;
+    const y = groundHeightAt(x, z, fromWorld.y);
+    if (y == null) break;
+    pts.push({ x, y, z });
+  }
+  if (pts.length < 2) { previewMesh.visible = false; return; }
+  const verts = buildPathVertices(pts);
+  const attr = previewMesh.geometry.getAttribute('position');
+  if (attr.count < verts.length / 3) previewMesh.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts.length), 3));
+  const arr = previewMesh.geometry.getAttribute('position');
+  arr.array.set(verts);
+  previewMesh.geometry.setDrawRange(0, verts.length / 3);
+  arr.needsUpdate = true;
+  previewMesh.visible = true;
+}
+/* 单位路线的当前末端(局部->世界): 无路线=单位脚下; 有路线=最后一个顶点。 */
+function unitPathEnd(u) {
+  const cur = u.routes && u.routes[u.routes.length - 1];
+  if (cur && cur.length) {
+    const last = cur[cur.length - 1];
+    const y = groundHeightAt(last.x, last.z, u.y);
+    return { x: last.x, y: y != null ? y : u.y, z: last.z };
+  }
+  return { x: u.x, y: u.y, z: u.z };
+}
+/* PC: 长按 Q/E 入口。keydown 时启动定时器, 450ms 后进入绘制。 */
+function armPathDraw(kind) {
+  if (pathDraw.mode) return;
+  /* 准星(屏幕中心)命中单位才可绘制 —— 与放置/取消同一目标语义。 */
+  const idx = unitIndexAt(innerWidth / 2, innerHeight / 2);
+  if (idx < 0 || placedUnits[idx].kind !== kind) return;
+  pathDraw.mode = 'pc';
+  pathDraw.kind = kind;
+  pathDraw.unitIdx = idx;
+  pathDraw.keyHeld = true;
+  /* 幽灵起点 = 已有路线末端(或单位脚下)。 */
+  const u = placedUnits[idx];
+  const end = unitPathEnd(u);
+  setGhost(kind, end.x, end.y, end.z);
+  showPointToast('移动鼠标绘制路线，松开按键落定本段；Esc 取消');
+  /* 立即按当前鼠标位置生成预览。 */
+  updatePathPreview(lastMouse.x, lastMouse.y);
+}
+function updatePathPreview(clientX, clientY) {
+  if (pathDraw.mode == null || pathDraw.unitIdx < 0) return;
+  const u = placedUnits[pathDraw.unitIdx];
+  if (!u || !ghostUnit) return;
+  const hit = surfacePointAt(clientX, clientY);
+  if (!hit) return;
+  setGhost(pathDraw.kind, hit.x, hit.y, hit.z);
+  drawPreview(unitPathEnd(u), ghostUnit, pathDraw.kind);
+}
+/* 松开 Q/E: 本段落定 —— 幽灵位置追加为路线顶点。 */
+function commitPathSegment() {
+  if (pathDraw.mode !== 'pc' || pathDraw.unitIdx < 0 || !ghostUnit) { endPathDraw(); return; }
+  const u = placedUnits[pathDraw.unitIdx];
+  if (u) {
+    if (!u.routes) u.routes = [];
+    if (!u.routes.length) u.routes.push([{ x: u.x, z: u.z }]);
+    u.routes[u.routes.length - 1].push({ x: ghostUnit.x, z: ghostUnit.z });
+    syncDirArrows();
+    showPointToast('本段已落定；继续长按同键延伸，单按删除上一段，Esc 整条取消');
+  }
+  endPathDraw();
+}
+/* 单按 Q/E(非长按): 幽灵存在时删除上一段(退到前一顶点); 无幽灵=正常放置。 */
+function retractPathSegment(kind) {
+  /* 找最近操作的那个单位(有幽灵用幽灵的 unitIdx; 否则找该 kind 带 path 的最新单位)。 */
+  let idx = pathDraw.unitIdx;
+  if (idx < 0 || !placedUnits[idx] || placedUnits[idx].kind !== kind) {
+    idx = -1;
+    for (let i = placedUnits.length - 1; i >= 0; i--) {
+      if (placedUnits[i].kind === kind && placedUnits[i].routes) { idx = i; break; }
+    }
+  }
+  if (idx < 0) return false;
+  const u = placedUnits[idx];
+  const cur = u.routes && u.routes[u.routes.length - 1];
+  if (!cur) return false;
+  cur.pop();
+  if (cur.length <= 1) u.routes.pop();          // 本条路线只剩起点: 删整条
+  if (!u.routes.length) u.routes = null;
   syncDirArrows();
+  showPointToast('已删除上一段路线');
+  return true;
+}
+function endPathDraw() {
+  if (pathDraw.timer) { clearTimeout(pathDraw.timer); pathDraw.timer = 0; }
+  pathDraw.mode = null;
+  pathDraw.kind = null;
+  pathDraw.unitIdx = -1;
+  pathDraw.keyHeld = false;
+  pathDraw.pointerId = null;
+  clearPreview();
+}
+function cancelPathDrawAll() {
+  /* Esc: 整条作废 —— 删掉该单位整条路线, 清幽灵。 */
+  if (pathDraw.unitIdx >= 0 && placedUnits[pathDraw.unitIdx]) {
+    placedUnits[pathDraw.unitIdx].routes = null;
+    syncDirArrows();
+  }
+  clearGhost();
+  endPathDraw();
+  showPointToast('已取消路线绘制');
+}
+/* 长按定时器启动(Q/E keydown 时调用, 与单按放置的区分在 keyup)。 */
+function beginKeyDraw(kind) {
+  if (pathDraw.mode) return;
+  pathDraw.timer = setTimeout(() => {
+    pathDraw.timer = 0;
+    pathDraw.keyHeld = true;
+    armPathDraw(kind);
+  }, 450);
+}
+function endKeyDraw(commit) {
+  if (pathDraw.timer) { clearTimeout(pathDraw.timer); pathDraw.timer = 0; }
+  if (commit && pathDraw.mode === 'pc') commitPathSegment();
+  else if (pathDraw.mode === 'pc') endPathDraw();
+}
+/* 手机绘制: 点「新增路线」进入, 准星移动只更新幽灵+预览, 「完成」提交/「取消」放弃。 */
+function beginMobilePathDraw(kind) {
+  if (pathDraw.mode) return;
+  const idx = unitIndexAt(innerWidth / 2, innerHeight / 2);
+  if (idx < 0 || placedUnits[idx].kind !== kind) return;
+  pathDraw.mode = 'mobile';
+  pathDraw.kind = kind;
+  pathDraw.unitIdx = idx;
+  const u = placedUnits[idx];
+  const end = unitPathEnd(u);
+  setGhost(kind, end.x, end.y, end.z);
+  updatePathPreview(innerWidth / 2, innerHeight / 2);
+  setRouteUI(true, kind);
+  showPointToast('移动准星到路线终点，点「完成」落定；「取消」放弃');
+}
+function commitMobilePath() {
+  if (pathDraw.mode !== 'mobile') { setRouteUI(false); return; }
+  const u = placedUnits[pathDraw.unitIdx];
+  if (u && ghostUnit) {
+    if (!u.routes) u.routes = [];
+    if (!u.routes.length) u.routes.push([{ x: u.x, z: u.z }]);
+    u.routes[u.routes.length - 1].push({ x: ghostUnit.x, z: ghostUnit.z });
+    syncDirArrows();
+  }
+  clearGhost();
+  endPathDraw();
+  setRouteUI(false);
+}
+function cancelMobilePath() {
+  if (pathDraw.mode === 'mobile') {
+    clearGhost();
+    endPathDraw();
+  }
+  setRouteUI(false);
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -1911,6 +2181,7 @@ const MOVE = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLe
                       'Space','ControlLeft','ControlRight','ShiftLeft','ShiftRight']);
 const ptrs = new Map();
 let drag = null, lastX = 0, lastY = 0, pinch = 0;
+const lastMouse = { x: 0, y: 0 };   // PC 路线绘制的鼠标位置
 
 /* 虚拟摇杆:左拇指控制移动(相对相机朝向),右拇指拖动转视角 */
 const stick = { active: false, id: null, x: 0, y: 0 };   // x,y ∈ [-1,1]
@@ -1986,19 +2257,16 @@ canvas.addEventListener('pointerdown', e => {
     pinch = Math.hypot(a.x - b.x, a.y - b.y);
     lastX = (a.x + b.x) / 2; lastY = (a.y + b.y) / 2;
   }
-  /* 长按单位 = 转向模式入口: 单指、按在已放单位上时启动定时器;
-     450ms 内移动超 12px 或抬起则取消, 视角照常拖动。 */
-  armUnitDirLongPress(e);
+  /* 记录鼠标位置(PC 绘制路线预览用)。 */
+  lastMouse.x = e.clientX; lastMouse.y = e.clientY;
 });
 canvas.addEventListener('pointermove', e => {
+  lastMouse.x = e.clientX; lastMouse.y = e.clientY;
+  /* PC 路线绘制: 鼠标移动只更新幽灵+预览, 不转视角。 */
+  if (pathDraw.mode === 'pc' && pathDraw.keyHeld) { updatePathPreview(e.clientX, e.clientY); return; }
   if (!ptrs.has(e.pointerId)) return;
   const prev = ptrs.get(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  /* 转向模式: 拖动更新箭头指向, 不转视角。 */
-  if (unitDir.active && e.pointerId === unitDir.pointerId) {
-    updateUnitDirFromPointer(e.clientX, e.clientY);
-    return;
-  }
   if (ptrs.size >= 2) {
     const [a, b] = [...ptrs.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -2015,9 +2283,6 @@ canvas.addEventListener('pointermove', e => {
 const up = e => {
   ptrs.delete(e.pointerId);
   try { canvas.releasePointerCapture?.(e.pointerId); } catch (_) {}
-  /* 转向模式: 抬手落定方向(箭头保留), 退出模式。 */
-  if (unitDir.active && e.pointerId === unitDir.pointerId) finishUnitDir();
-  cancelUnitDirLongPress(e.pointerId);
   if (!ptrs.size) { drag = null; pinch = 0; }
   else if (ptrs.size === 1) { const [a] = [...ptrs.values()]; drag = 'look'; lastX = a.x; lastY = a.y; pinch = 0; }
 };
@@ -2414,8 +2679,10 @@ function setViewerMode(on) {
 
 function disposeViewerScene() {
   startTest(false);
-  if (unitDir.active) finishUnitDir();
-  if (unitDir.timer) { clearTimeout(unitDir.timer); unitDir.timer = 0; unitDir.pointerId = null; }
+  endPathDraw();
+  clearGhost();
+  ghostMesh = null;
+  previewMesh = null;
   if (entGrp) {
     mirror.remove(entGrp);
     entGrp.traverse(o => o.geometry && o.geometry.dispose());
@@ -3181,15 +3448,113 @@ bindPlaceBtn('place-enemy', 'enemy');
 /* 触屏常驻按钮(右侧 ▲▼ 正上方): 与面板内按钮走同一个 placeUnit, 无命中时由它给出提示 */
 bindPlaceBtn('place-ally-fab', 'ally');
 bindPlaceBtn('place-enemy-fab', 'enemy');
-/* Q/E 键盘放置: 复用按钮同一个 placeUnit(沿屏幕中心准星射线, 无命中不放置);
-   按住不重复(e.repeat), 输入框/可编辑区内或带 Ctrl/Meta/Alt 时不触发;
-   移动端和鼠标仍走原按钮点击。 */
+
+/* 手机端「新增路线 / 删除单位」: 准星对准单位(实体或幽灵)时显示。
+   幽灵拾取: 幽灵是普通 Mesh(非实例), 也进射线目标。低频轮询切显隐(400ms,
+   只在查看器非首页且无面板遮挡时), 不影响帧率。 */
+const _unitPickTargets = () => {
+  const out = [];
+  if (!entGrp) return out;
+  for (const im of entGrp.children) if (im.isInstancedMesh && im.userData.unit) out.push(im);
+  if (ghostMesh && ghostMesh.visible) out.push(ghostMesh);
+  return out;
+};
+function unitPickAtCenter() {
+  const idx = unitIndexAt(innerWidth / 2, innerHeight / 2);
+  if (idx >= 0) return { kind: placedUnits[idx].kind, idx, ghost: false };
+  /* 幽灵: 直接复用 surfacePointAt 会打场景; 这里单独射线测幽灵 mesh。 */
+  if (ghostMesh && ghostMesh.visible) {
+    const r = canvas.getBoundingClientRect();
+    unitNdc.x = ((innerWidth / 2 - r.left) / r.width) * 2 - 1;
+    unitNdc.y = -((innerHeight / 2 - r.top) / r.height) * 2 + 1;
+    camera.updateMatrixWorld(true);
+    unitRay.setFromCamera(unitNdc, camera);
+    for (const im of _unitPickTargets()) if (!im.isInstancedMesh) im.computeBoundingSphere();
+    const hit = unitRay.intersectObjects([ghostMesh], false)[0];
+    if (hit) return { kind: ghostMesh.userData.kind, idx: -1, ghost: true };
+  }
+  return null;
+}
+function syncRouteButtons() {
+  const addBtn = el('unit-add-route');
+  const delBtn = el('unit-delete');
+  if (!addBtn || !delBtn) return;
+  const on = !document.body.classList.contains('home') && !pathDraw.mode;
+  const t = on ? unitPickAtCenter() : null;
+  addBtn.style.display = t && !t.ghost ? 'flex' : 'none';
+  delBtn.style.display = t ? 'flex' : 'none';
+  delBtn.textContent = t ? (t.kind === 'ally' ? '🗑删队友' : '🗑删敌人') : '🗑删除';
+}
+let isTouchPointerIdle = false;   // 保留位: 未来需要"拖动视角时暂隐按钮"再启用
+setInterval(syncRouteButtons, 400);
+
+el('unit-add-route').onclick = e => {
+  e.preventDefault(); e.stopPropagation();
+  const t = unitPickAtCenter();
+  if (!t) return;
+  if (t.ghost) { showPointToast('请先长按实体单位后再新增路线'); return; }
+  beginMobilePathDraw(t.kind);
+};
+el('unit-delete').onclick = e => {
+  e.preventDefault(); e.stopPropagation();
+  const t = unitPickAtCenter();
+  if (!t) return;
+  if (t.ghost) {
+    /* 删除幽灵 = 清掉绘制中的预览与幽灵, 保留已落定路线。 */
+    clearGhost(); clearPreview(); endPathDraw();
+    showPointToast('已移除路线幽灵');
+  } else {
+    const u = placedUnits[t.idx];
+    placedUnits.splice(t.idx, 1);
+    setEntities(placedUnits);
+    syncDirArrows();
+    showPointToast('已删除单位及其路线');
+  }
+};
+/* 手机绘制: 完成/取消。 */
+function setRouteUI(show) {
+  const rf = el('route-fab');
+  if (rf) rf.style.display = show ? 'flex' : 'none';
+  const pf = el('place-fab');
+  if (pf) pf.style.display = show ? 'none' : '';
+}
+el('route-done').onclick = e => { e.preventDefault(); e.stopPropagation(); commitMobilePath(); };
+el('route-cancel').onclick = e => { e.preventDefault(); e.stopPropagation(); cancelMobilePath(); };
+/* Q/E 键盘: keydown 启动 450ms 长按定时器并记录意图; keyup 分派——
+   持键 <450ms: 单按语义(准星对单位=取消, 幽灵存在=删上一段, 否则放置);
+   持键 ≥450ms: 绘制已在进行, keyup 即落定本段(幽灵保留, 可续绘)。
+   对准单位时单按取消不立即执行: 留到 keyup, 避免长按绘制的按下瞬间误删。
+   Esc 取消整条绘制。输入框内或带 Ctrl/Meta/Alt 时不触发。 */
 const isTextInput = t => !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+const keyIntent = { code: null, downAt: 0, aimedUnit: false };
 addEventListener('keydown', e => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (isTextInput(e.target)) return;
-  if (e.code === 'KeyQ') { e.preventDefault(); placeUnit('ally'); return; }
-  if (e.code === 'KeyE') { e.preventDefault(); placeUnit('enemy'); return; }
+  if (e.code === 'Escape') { if (pathDraw.mode) { e.preventDefault(); cancelPathDrawAll(); } return; }
+  const kind = e.code === 'KeyQ' ? 'ally' : e.code === 'KeyE' ? 'enemy' : null;
+  if (!kind) return;
+  e.preventDefault();
+  if (pathDraw.mode === 'pc' && pathDraw.kind === kind) return;   // 绘制中同键: 等 keyup 落定
+  keyIntent.code = e.code;
+  keyIntent.downAt = performance.now();
+  keyIntent.kind = kind;
+  keyIntent.aimedUnit = unitIndexAt(innerWidth / 2, innerHeight / 2) >= 0;   // 单按将取消?
+  beginKeyDraw(kind);
+}, true);
+addEventListener('keyup', e => {
+  const kind = e.code === 'KeyQ' ? 'ally' : e.code === 'KeyE' ? 'enemy' : null;
+  if (!kind) return;
+  /* 绘制中松键: 落定本段。 */
+  if (pathDraw.mode === 'pc' && pathDraw.kind === kind) { commitPathSegment(); keyIntent.code = null; return; }
+  /* 未达长按阈值: 单按动作。 */
+  if (pathDraw.timer) { clearTimeout(pathDraw.timer); pathDraw.timer = 0; }
+  if (keyIntent.code !== e.code) return;
+  const heldMs = performance.now() - keyIntent.downAt;
+  keyIntent.code = null;
+  if (heldMs >= 450) return;                 // 已转绘制: keyup 由 commit 处理
+  /* 优先级: 幽灵(绘制过路线) → 删上一段; 准星对准单位 → 取消单位; 否则放置。 */
+  if (ghostUnit && ghostUnit.kind === kind) { retractPathSegment(kind); return; }
+  placeUnit(kind);
 }, true);
 
 /* 画质:核心是像素比。填充率不够时降它最有效。 */
