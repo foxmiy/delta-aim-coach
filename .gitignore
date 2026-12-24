@@ -8,6 +8,9 @@ tmp-maps/
 # 原始 .dfcol 不入库: 站点分发 gzip 预压缩版(.gz), 本地原始件仅作再压缩源
 /assets/dfcol/*.dfcol
 
-# 旧 .bin 不参与渲染, 本地保留不加入 Git
-/Physx/bakeshen.bin
-/Physx/hangtianjidi.bin
+# 旧地图数据保留在本地，不参与站点分发
+/Physx/
+/assets/htreplay/
+
+# Python 运行时缓存
+__pycache__/

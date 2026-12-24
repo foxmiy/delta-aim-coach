@@ -1,4 +1,5 @@
-# 三角洲工具站
+# 三角洲行动地图态势
 
-- 🗺 **3D 地图查看器**（首页）：[直接访问](./) · 说明见 [MAP-README.md](MAP-README.md)
-- 🎯 靶场练枪教练：[coach/](coach/) · 文档 [coach/../docs/README.md](docs/README.md)
+静态 3D 地图查看器，支持航天基地和巴克什地图。部署、数据来源和坐标说明见 [地图说明](MAP-README.md)。
+
+在仓库根目录运行 `python -m http.server 8399`，然后访问 <http://127.0.0.1:8399/>。
