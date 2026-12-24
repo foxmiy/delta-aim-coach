@@ -406,6 +406,7 @@
       color:#cfe8ff;backdrop-filter:blur(6px);padding:0;line-height:1}
     #vbtn button:active{background:rgba(63,169,255,.3)}
   }
+  }  /* 闭合 226 行 @media(max-width:900px),(pointer:coarse) —— 此前缺失导致其后的首页样式在桌面大屏全部失效 */
 
   /* ================= 首页：地图选择 ================= */
   body.home #top, body.home #side, body.home #ctrl, body.home #btm,
@@ -1510,8 +1511,59 @@ let entR = 300;
 const UNIT_RADIUS = 25;
 const UNIT_HALF = 90;
 /* 由「队友 / 敌人」按钮放置的标记: 复用 entGrp 的实例化网格, 存本图局部坐标
-   (mirror 内坐标, 与 setEntities 的输入一致), 切图重建实体时清空。 */
+   (mirror 内坐标, 与 setEntities 的输入一致), 切图重建实体时清空。
+   u.dir 为预计行动方向(局部空间弧度, 0=局部 +X 即世界东; 由长按拖拽设置), null=未设置。 */
 const placedUnits = [];
+
+/* ── 单位行动方向箭头 ──────────────────────────────────────────
+   每个单位一条贴地箭头(shaft+cone 合并网格), 颜色跟单位; 长按单位拖动时
+   实时更新角度, 松手落定。数据挂 placedUnits[i].dir(弧度), 切图清空。 */
+let dirArrowGrp = null;
+const _dirMeshes = new Map();   // placedUnits 索引 -> Mesh
+function buildDirArrowGroup() {
+  if (dirArrowGrp) { mirror.remove(dirArrowGrp); dirArrowGrp.traverse(o => o.geometry && o.geometry.dispose()); }
+  dirArrowGrp = new THREE.Group();
+  dirArrowGrp.name = 'dir-arrows';
+  dirArrowGrp.renderOrder = 90;
+  mirror.add(dirArrowGrp);
+}
+/* 箭头几何: 长度 LEN(cm) 的杆 + 锥头, 沿局部 +X 指向, 贴地面(XZ 平面)。 */
+function makeDirArrowGeometry(color) {
+  const LEN = 320, HEAD = 90, W = 22;
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -W); shape.lineTo(LEN - HEAD, -W); shape.lineTo(LEN - HEAD, -HEAD * 0.8);
+  shape.lineTo(LEN, 0); shape.lineTo(LEN - HEAD, HEAD * 0.8); shape.lineTo(LEN - HEAD, W);
+  shape.lineTo(0, W); shape.closePath();
+  const geo = new THREE.ShapeGeometry(shape);
+  geo.rotateX(-Math.PI / 2);   // 立起来: XZ 平面贴地, +X 指向
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 90;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+function syncDirArrows() {
+  if (!dirArrowGrp || !entGrp) return;
+  const seen = new Set();
+  placedUnits.forEach((u, i) => {
+    if (u.dir == null) return;
+    seen.add(i);
+    let m = _dirMeshes.get(i);
+    if (!m) {
+      m = makeDirArrowGeometry(u.kind === 'ally' ? 0x3fa9ff : 0xff4d5e);
+      _dirMeshes.set(i, m);
+      dirArrowGrp.add(m);
+    }
+    /* 单位数据是 mirror 局部坐标(脚底 y); 箭头贴单位脚底平面, 绕 Y 旋转指向。 */
+    m.position.set(u.x, u.y + 6, u.z);
+    m.rotation.y = -u.dir;   // 局部 +X 转 dir: 绕 Y 反转(世界朝向约定)
+    m.visible = true;
+  });
+  for (const [i, m] of _dirMeshes) {
+    if (!seen.has(i)) { dirArrowGrp.remove(m); m.geometry.dispose(); m.material.dispose(); _dirMeshes.delete(i); }
+  }
+  dirArrowGrp.visible = true;
+}
 
 /* 头顶标记以屏幕像素计大小，不随距离缩小。 */
 function makeUnitMarkerMaterial(color) {
@@ -1544,6 +1596,8 @@ const unitMarkerMaterials = {
 function buildEntities() {
   if (entGrp) { root.remove(entGrp); entGrp.traverse(o => o.geometry && o.geometry.dispose()); }
   placedUnits.length = 0;
+  buildDirArrowGroup();
+  _dirMeshes.clear();
   entGrp = new THREE.Group();
   entGrp.name = 'entities';
   for (const k of Object.keys(ENT)) {
@@ -1554,7 +1608,10 @@ function buildEntities() {
       ? new THREE.CapsuleGeometry(UNIT_RADIUS, UNIT_HALF * 2 - UNIT_RADIUS * 2, 4, 8)
           .rotateX(Math.PI / 2)
       : new THREE.SphereGeometry(entR * ENT[k].k, 8, 6);
-    const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: ENT[k].c }), 400);
+    /* side: DoubleSide —— mirror(scale.y=-1) 负缩放翻转三角面绕序,
+       FrontSide 下 InstancedMesh.raycast 把正面判成背面全部丢弃, 长按拾取失效;
+       双面在视觉上无差别(实心色), 但保证射线命中。 */
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: ENT[k].c, side: THREE.DoubleSide }), 400);
     im.count = 0; im.frustumCulled = false; im.userData.kind = k; im.userData.unit = unit;
     entGrp.add(im);
   }
@@ -1590,6 +1647,10 @@ function setEntities(list) {
       im.setMatrixAt(i, _dm.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
+    /* 实例数据变化后重算实例联合包围球: r160 的 InstancedMesh.raycast 用它做
+       快速剔除, count 从 0 变化时缓存仍是"空球"(radius -1), 不重算射线必 0 命中,
+       取消放置与长按转向都会失效。 */
+    if (im.userData.unit && im.count > 0) im.computeBoundingSphere();
   }
   for (const kind of ['ally', 'enemy']) {
     const markers = entGrp.getObjectByName(kind + '-head-markers');
@@ -1652,16 +1713,32 @@ function placeUnit(kind) {
   const info = kind === 'ally' ? { name: '队友' } : kind === 'enemy' ? { name: '敌人' } : null;
   if (!info) return false;
   if (!state.world || !entGrp) { showPointToast('放置失败：场景未就绪，未放置单位'); return false; }
-  const targets = placeTargets();
-  if (!targets.length) {
-    showPointToast('未命中：当前没有可见的场景碰撞层，未放置单位');
-    return false;
-  }
   camera.updateMatrixWorld(true);
   camera.getWorldDirection(_placeDir);
   placeRay.set(camera.position, _placeDir);
   placeRay.near = 0;
   placeRay.far = 1e9;
+  /* 先测已放单位: 准星对着单位再按一次 = 取消该类最近放置的一个。 */
+  const unitMeshes = [];
+  for (const im of entGrp.children) if (im.isInstancedMesh && im.userData.unit) unitMeshes.push(im);
+  if (unitMeshes.length) {
+    const uHit = placeRay.intersectObjects(unitMeshes, false)[0];
+    if (uHit && uHit.object.userData.kind === kind) {
+      const idx = placedUnits.map(u => u.kind).lastIndexOf(kind);
+      if (idx >= 0) {
+        placedUnits.splice(idx, 1);
+        setEntities(placedUnits);
+        syncDirArrows();
+        showPointToast(`已取消一个${info.name}（再按一次可重新放置）`);
+        return true;
+      }
+    }
+  }
+  const targets = placeTargets();
+  if (!targets.length) {
+    showPointToast('未命中：当前没有可见的场景碰撞层，未放置单位');
+    return false;
+  }
   const hits = placeRay.intersectObjects(targets, true);
   const hit = hits.find(h => placeEligible(h.object));
   if (!hit) {
@@ -1701,6 +1778,7 @@ function placeUnit(kind) {
     wx: _placeCenter.x, wy: _placeCenter.y, wz: _placeCenter.z,
   });
   setEntities(placedUnits);
+  syncDirArrows();
   showPointToast(`已放置${info.name}（命中${placeSurfaceName(hit.object)}）`);
   return true;
 }
@@ -1725,6 +1803,100 @@ function startTest(on) {
   if (testTimer) { clearInterval(testTimer); testTimer = null; }
   if (on) { setEntities(testData()); testTimer = setInterval(() => setEntities(testData()), 1500); }
   else setEntities([]);
+}
+
+/* ── 长按单位拖出行动方向箭头 ──────────────────────────────────
+   指针按在已放单位上超过 450ms(移动 <12px)进入转向模式: 拖动时从单位
+   位置拉出箭头实时指向, 抬手落定。拖动期间视角不转; 方向存 u.dir(弧度,
+   世界坐标 XZ 平面, atan2), 箭头由 syncDirArrows 绘制。 */
+const unitRay = new THREE.Raycaster();
+unitRay.layers.enable(1);
+const unitNdc = new THREE.Vector2();
+const unitDir = { active: false, pointerId: null, unitIdx: -1, timer: 0, sx: 0, sy: 0 };
+const _unitWorld = new THREE.Vector3();
+
+function unitIndexAt(clientX, clientY) {
+  if (!entGrp || !placedUnits.length) return -1;
+  const r = canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return -1;
+  unitNdc.x = ((clientX - r.left) / r.width) * 2 - 1;
+  unitNdc.y = -((clientY - r.top) / r.height) * 2 + 1;
+  camera.updateMatrixWorld(true);
+  unitRay.setFromCamera(unitNdc, camera);
+  unitRay.far = 1e9;
+  const meshes = [];
+  for (const im of entGrp.children) if (im.isInstancedMesh && im.userData.unit) meshes.push(im);
+  if (!meshes.length) return -1;
+  /* cull 折叠/恢复后 InstancedMesh.boundingSphere 可能是"空球"缓存(radius -1),
+     raycast 直接跳过; 每次拾取前按当前实例重算。 */
+  for (const im of meshes) im.computeBoundingSphere();
+  const hit = unitRay.intersectObjects(meshes, false)[0];
+  if (!hit) return -1;
+  /* 命中的实例序号 -> placedUnits 中该 kind 的第 idx 个。 */
+  const kind = hit.object.userData.kind;
+  const arr = placedUnits.map((u, i) => ({ u, i })).filter(t => t.u.kind === kind);
+  const idx = arr[hit.instanceId] ? arr[hit.instanceId].i : -1;
+  return idx;
+}
+function armUnitDirLongPress(e) {
+  if (unitDir.active) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const idx = unitIndexAt(e.clientX, e.clientY);
+  if (idx < 0) return;
+  unitDir.pointerId = e.pointerId;
+  unitDir.unitIdx = idx;
+  unitDir.sx = e.clientX; unitDir.sy = e.clientY;
+  unitDir.timer = setTimeout(() => {
+    unitDir.timer = 0;
+    if (!ptrs.has(unitDir.pointerId)) return;   // 已抬起
+    const p = ptrs.get(unitDir.pointerId);
+    if (p && Math.hypot(p.x - unitDir.sx, p.y - unitDir.sy) > 12) { unitDir.pointerId = null; return; }
+    /* 进入转向模式: 箭头初始指向当前位置与相机视线的水平投影。 */
+    unitDir.active = true;
+    drag = null;                                 // 停掉视角拖动
+    const u = placedUnits[unitDir.unitIdx];
+    if (u) {
+      if (u.dir == null) {
+        camera.getWorldDirection(_pf);
+        u.dir = Math.atan2(_pf.z, _pf.x);
+      }
+      updateUnitDirFromPointer(p ? p.x : unitDir.sx, p ? p.y : unitDir.sy);
+      showPointToast('拖动设置行动方向，松手完成');
+    }
+  }, 450);
+}
+function cancelUnitDirLongPress(pointerId) {
+  if (unitDir.timer && pointerId === unitDir.pointerId && !unitDir.active) {
+    clearTimeout(unitDir.timer); unitDir.timer = 0; unitDir.pointerId = null;
+  }
+}
+/* 屏幕点 -> 过该点与相机的射线 -> 与单位脚底水平面(y = u.y)求交 -> 方向角。 */
+function updateUnitDirFromPointer(clientX, clientY) {
+  const u = placedUnits[unitDir.unitIdx];
+  if (!u) return;
+  const r = canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  unitNdc.x = ((clientX - r.left) / r.width) * 2 - 1;
+  unitNdc.y = -((clientY - r.top) / r.height) * 2 + 1;
+  camera.updateMatrixWorld(true);
+  unitRay.setFromCamera(unitNdc, camera);
+  const oy = u.y;   // 单位脚底世界高度(局部即世界, mirror 无变换)
+  const o = unitRay.ray.origin.y - oy;
+  const d = unitRay.ray.direction.y;
+  if (Math.abs(d) < 1e-9) return;
+  const t = -o / d;
+  if (t <= 0) return;
+  const hx = unitRay.ray.origin.x + unitRay.ray.direction.x * t - u.x;
+  const hz = unitRay.ray.origin.z + unitRay.ray.direction.z * t - u.z;
+  if (Math.hypot(hx, hz) < 40) return;   // 指在单位脚下: 保持原方向
+  u.dir = Math.atan2(hz, hx);
+  syncDirArrows();
+}
+function finishUnitDir() {
+  unitDir.active = false;
+  unitDir.pointerId = null;
+  unitDir.unitIdx = -1;
+  syncDirArrows();
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -1814,11 +1986,19 @@ canvas.addEventListener('pointerdown', e => {
     pinch = Math.hypot(a.x - b.x, a.y - b.y);
     lastX = (a.x + b.x) / 2; lastY = (a.y + b.y) / 2;
   }
+  /* 长按单位 = 转向模式入口: 单指、按在已放单位上时启动定时器;
+     450ms 内移动超 12px 或抬起则取消, 视角照常拖动。 */
+  armUnitDirLongPress(e);
 });
 canvas.addEventListener('pointermove', e => {
   if (!ptrs.has(e.pointerId)) return;
   const prev = ptrs.get(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  /* 转向模式: 拖动更新箭头指向, 不转视角。 */
+  if (unitDir.active && e.pointerId === unitDir.pointerId) {
+    updateUnitDirFromPointer(e.clientX, e.clientY);
+    return;
+  }
   if (ptrs.size >= 2) {
     const [a, b] = [...ptrs.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -1835,6 +2015,9 @@ canvas.addEventListener('pointermove', e => {
 const up = e => {
   ptrs.delete(e.pointerId);
   try { canvas.releasePointerCapture?.(e.pointerId); } catch (_) {}
+  /* 转向模式: 抬手落定方向(箭头保留), 退出模式。 */
+  if (unitDir.active && e.pointerId === unitDir.pointerId) finishUnitDir();
+  cancelUnitDirLongPress(e.pointerId);
   if (!ptrs.size) { drag = null; pinch = 0; }
   else if (ptrs.size === 1) { const [a] = [...ptrs.values()]; drag = 'look'; lastX = a.x; lastY = a.y; pinch = 0; }
 };
@@ -2231,11 +2414,19 @@ function setViewerMode(on) {
 
 function disposeViewerScene() {
   startTest(false);
+  if (unitDir.active) finishUnitDir();
+  if (unitDir.timer) { clearTimeout(unitDir.timer); unitDir.timer = 0; unitDir.pointerId = null; }
   if (entGrp) {
     mirror.remove(entGrp);
     entGrp.traverse(o => o.geometry && o.geometry.dispose());
     entGrp = null;
   }
+  if (dirArrowGrp) {
+    mirror.remove(dirArrowGrp);
+    dirArrowGrp.traverse(o => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); });
+    dirArrowGrp = null;
+  }
+  _dirMeshes.clear();
   disposeHtreplayLocal();
   disposeEdges();
   for (const g of [buildGrp, termGrp]) {
