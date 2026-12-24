@@ -630,12 +630,12 @@
 <div id="place-fab">
   <button id="place-ally-fab" type="button" title="沿屏幕中心准星射线放置蓝色队友（触屏按钮，无命中不放置）"><span class="pd ally"></span>队友</button>
   <button id="place-enemy-fab" type="button" title="沿屏幕中心准星射线放置红色敌人（触屏按钮，无命中不放置）"><span class="pd enemy"></span>敌人</button>
-  <button id="unit-add-route" type="button" title="为准星对准的单位新增一条行动路线（移动准星到终点后点完成）" style="display:none">➕路线</button>
-  <button id="unit-delete" type="button" title="删除准星对准的单位（含其全部路线）" style="display:none">🗑删除</button>
+  <button id="unit-add-route" type="button" title="为准星对准的单位新增一条行动路线（移动准星到终点后点完成）" style="display:none">新增路线</button>
+  <button id="unit-delete" type="button" title="删除准星对准的单位（含其全部路线）" style="display:none">删除</button>
 </div>
 <div id="route-fab" style="display:none">
-  <button id="route-done" type="button" title="把当前准星位置落定为路线终点">✔ 完成</button>
-  <button id="route-cancel" type="button" title="放弃本次路线绘制">✕ 取消</button>
+  <button id="route-done" type="button" title="把当前准星位置落定为路线终点">完成</button>
+  <button id="route-cancel" type="button" title="放弃本次路线绘制">取消</button>
 </div>
 <div id="mark-panel">
   <div class="mp-h">坐标标记（定位辅助，不改场景）</div>
@@ -1548,23 +1548,36 @@ function buildDirArrowGroup() {
   dirArrowGrp.name = 'dir-arrows';
   mirror.add(dirArrowGrp);
 }
-/* 拾取射线: 采样点向下投影到地表。复用单位拾取的 raycaster。 */
+/* 拾取射线: 采样点向下投影到地表。**全部在 mirror 局部坐标空间** ——
+   与 setEntities 的单位数据同一空间; 命中点(hit.point)是世界坐标,
+   用 worldToLocal 转回局部再取高度。此前直接用世界 y 是幽灵/箭头错位的根因。 */
 const groundRay = new THREE.Raycaster();
 groundRay.layers.enable(1);
 groundRay.far = 1e9;
 const _gDown = new THREE.Vector3(0, -1, 0);
-function groundHeightAt(wx, wz, hintY) {
+const _gO = new THREE.Vector3();
+const _gHit = new THREE.Vector3();
+function groundHeightAt(lx, lz, hintY) {
   if (!state.world) return null;
-  /* 从命中提示高度上方 3m 向下打; 打不中再抬高 30m 重试一次(跨屋顶边界)。 */
-  for (const lift of [300, 3000]) {
-    const originY = (hintY != null ? hintY : 0) + lift;
-    groundRay.set(new THREE.Vector3(wx, originY, wz), _gDown);
+  mirror.updateMatrixWorld(true);
+  /* 局部向下方向(0,±1,0)在世界里被 mirror/root 变换, 直接用世界向下射线:
+     先把局部起点变到世界, 打中后把命中点转回局部。 */
+  _gO.set(lx, (hintY != null ? hintY : 0) + 300, lz);
+  _gO.applyMatrix4(mirror.matrixWorld);
+  groundRay.set(_gO, _gDown);
+  let hit = null;
+  for (const lift of [0, 2700]) {          // 第一档从 hint+3m 打; 不中再从 hint+30m
+    _gO.set(lx, (hintY != null ? hintY : 0) + 300 + lift, lz).applyMatrix4(mirror.matrixWorld);
+    groundRay.set(_gO, _gDown);
     const targets = placeTargets();
     const hits = groundRay.intersectObjects(targets, true);
-    const hit = hits.find(h => placeEligible(h.object));
-    if (hit) return hit.point.y;
+    hit = hits.find(h => placeEligible(h.object));
+    if (hit) break;
   }
-  return null;
+  if (!hit) return null;
+  _gHit.copy(hit.point);
+  mirror.worldToLocal(_gHit);
+  return _gHit.y;
 }
 /* 一条折线箭头网格: 顶点列(世界坐标) → 贴地折带 + 每段末端方向箭头。 */
 function makePathArrowMesh(color) {
@@ -1974,7 +1987,11 @@ function surfacePointAt(clientX, clientY) {
   if (!targets.length) return null;
   const hits = unitRay.intersectObjects(targets, true);
   const hit = hits.find(h => placeEligible(h.object));
-  return hit ? hit.point : null;
+  if (!hit) return null;
+  /* 世界命中点 → mirror 局部空间(与单位数据/幽灵同空间)。 */
+  const p = hit.point.clone();
+  mirror.worldToLocal(p);
+  return p;
 }
 /* 幽灵单位: 半透明胶囊 + 跟随色。复用单位几何, opacity 0.45。 */
 function ensureGhostMesh(kind) {
@@ -1992,12 +2009,12 @@ function ensureGhostMesh(kind) {
   }
   return ghostMesh;
 }
-function setGhost(kind, wx, wy, wz) {
+function setGhost(kind, lx, ly, lz) {
   const m = ensureGhostMesh(kind);
-  /* 实例位置语义: 局部 y = 脚底(setEntities 中 +UNIT_HALF 站立), 这里直接放世界点。 */
-  m.position.set(wx, wy + UNIT_HALF, wz);
+  /* 与单位实例同一空间: ghostMesh 挂 entGrp(mirror 内), 传局部坐标。 */
+  m.position.set(lx, ly + UNIT_HALF, lz);
   m.visible = true;
-  ghostUnit = { kind, x: wx, y: wy, z: wz };
+  ghostUnit = { kind, x: lx, y: ly, z: lz };
 }
 function clearGhost() {
   if (ghostMesh) { ghostMesh.visible = false; }
@@ -3483,7 +3500,7 @@ function syncRouteButtons() {
   const t = on ? unitPickAtCenter() : null;
   addBtn.style.display = t && !t.ghost ? 'flex' : 'none';
   delBtn.style.display = t ? 'flex' : 'none';
-  delBtn.textContent = t ? (t.kind === 'ally' ? '🗑删队友' : '🗑删敌人') : '🗑删除';
+  delBtn.textContent = '删除';
 }
 let isTouchPointerIdle = false;   // 保留位: 未来需要"拖动视角时暂隐按钮"再启用
 setInterval(syncRouteButtons, 400);
